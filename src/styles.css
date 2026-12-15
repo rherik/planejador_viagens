@@ -1,6 +1,26 @@
 @import "tailwindcss";
 
 @theme {
+  --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces", ui-serif, Georgia, serif;
+  --radius: 0.9rem;
+}
+
+:root {
+  --color-bg: #f9f7f4;
+  --color-surface: #efebe4;
+  --color-surface-2: #e0dcd3;
+  --color-fg: #1c1915;
+  --color-muted: #5e584f;
+  --color-primary: #c4622d;
+  --color-primary-ink: #f9f7f4;
+  --color-moss: #2e5239;
+  --color-moss-ink: #f9f7f4;
+  --color-caution: #b07d35;
+  --color-line: #d6d0c6;
+}
+
+.dark {
   --color-bg: #1c1915;
   --color-surface: #262119;
   --color-surface-2: #312a20;
@@ -12,9 +32,6 @@
   --color-moss-ink: #e7f2ea;
   --color-caution: #d4a054;
   --color-line: #3a332a;
-  --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Fraunces", ui-serif, Georgia, serif;
-  --radius: 0.9rem;
 }
 
 @layer base {

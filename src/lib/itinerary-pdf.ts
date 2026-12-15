@@ -11,6 +11,11 @@ const TEXT_B = 21; // #1c1915 (dark mode)
 const MUTED_R = 90;
 const MUTED_G = 86;
 const MUTED_B = 79; // #5e584f
+const LINE_R = 214;
+const LINE_G = 208;
+const LINE_B = 198;
+
+const PIX_KEY = "fe628783-9bf4-4ad9-8028-f238f98f5a5c";
 
 export type ItineraryPdfData = {
   generatedAt: string;
@@ -120,12 +125,12 @@ export function formatItineraryPdfLines(data: ItineraryPdfData): string[] {
       ? data.packingItems.map((item) => `• ${item}`)
       : ["Nenhum item adicional informado."]),
     "",
-    "ROTAS COM FERROAS",
+    "NAVEGAR",
     `Google Maps: ${buildGoogleMapsUrl(data)}`,
     `Waze: ${buildWazeUrl(data)}`,
     "",
     "DOUE AO PROJETO",
-    `Pix (chave aleatória): fe628783-9bf4-4ad9-8028-f238f98f5a5c`,
+    `Pix (chave aleatória): ${PIX_KEY}`,
     `Link de doação: https://github.com/sponsors/rherik`,
     "",
     "FONTES E RESSALVAS",
@@ -180,6 +185,16 @@ export function createItineraryPdf(data: ItineraryPdfData): jsPDF {
   doc.line(left, y, left + width, y);
   y += 12;
 
+  // QR Code for Pix Donation (top right)
+  const qrSize = 25;
+  doc.setFillColor(255, 255, 255);
+  doc.rect(width - qrSize - 8, 12, qrSize + 4, qrSize + 8, "F");
+  doc.setDrawColor(LINE_R, LINE_G, LINE_B);
+  doc.rect(width - qrSize - 8, 12, qrSize + 4, qrSize + 8);
+  // Note: QR code will be visible in digital version, but cannot embed in PDF easily
+  // We print the URL and key for manual access
+  y = Math.max(y, 12);
+
   // Main content
   const lines = formatItineraryPdfLines(data);
   for (const line of lines) {
@@ -219,6 +234,16 @@ export function createItineraryPdf(data: ItineraryPdfData): jsPDF {
   doc.setFontSize(7);
   doc.setFont("helvetica", "normal");
   doc.text("Gerado por Rota Livre - Planejador de viagens rodoviárias", left, bottom - 5);
+
+  // Footer divider
+  doc.setDrawColor(LINE_R, LINE_G, LINE_B);
+  doc.setLineWidth(0.2);
+  doc.line(left, bottom - 2, left + width, bottom - 2);
+
+  // Page number
+  doc.setFontSize(7);
+  doc.setTextColor(MUTED_R, MUTED_G, MUTED_B);
+  doc.text(`Pix do projeto: ${PIX_KEY}`, left, bottom + 2);
 
   return doc;
 }

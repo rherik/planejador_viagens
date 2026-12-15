@@ -1,8 +1,9 @@
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, CalendarClock, CarFront, LocateFixed, Settings2, ChevronDown, Coffee, Heart } from "lucide-react";
+import { ArrowRight, CalendarClock, CarFront, LocateFixed, Settings2, ChevronDown, Coffee, Heart, Sun, Moon } from "lucide-react";
 import { useState } from "react";
 import type { GeoPlace, TripTimingEstimate } from "@/lib/trip-planning";
 import type { VehicleProfile } from "@/lib/route-costs";
+import { useTheme } from "@/lib/theme-context";
 
 function formatDeparture(value: string | null) {
   if (!value) return "Defina a saída";
@@ -58,6 +59,7 @@ export function TripNavbar({
   routeAlternatives?: RouteAlternative[];
 }) {
   const [showAlternatives, setShowAlternatives] = useState(false);
+  const { theme, toggleTheme } = useTheme();
 
   const hasAlternatives = routeAlternatives.length > 0;
 
@@ -128,6 +130,20 @@ export function TripNavbar({
                 </motion.div>
               )}
             </AnimatePresence>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === "dark" ? "Mudar para modo claro" : "Mudar para modo escuro"}
+              className="group inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-surface px-3.5 py-1.5 text-sm font-medium text-muted hover:text-fg transition hover:shadow-md"
+            >
+              {theme === "dark" ? (
+                <Sun className="size-4 transition-transform group-hover:scale-110" />
+              ) : (
+                <Moon className="size-4 transition-transform group-hover:scale-110" />
+              )}
+              <span className="hidden sm:inline">{theme === "dark" ? "Claro" : "Escuro"}</span>
+            </button>
 
             <button
               type="button"
