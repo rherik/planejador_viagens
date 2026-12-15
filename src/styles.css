@@ -7,17 +7,17 @@
 }
 
 :root {
-  --color-bg: #f9f7f4;
-  --color-surface: #efebe4;
-  --color-surface-2: #e0dcd3;
-  --color-fg: #1c1915;
-  --color-muted: #5e584f;
+  --color-bg: #c8e6c9;
+  --color-surface: #dcedc1;
+  --color-surface-2: #c5e1b5;
+  --color-fg: #1b5e20;
+  --color-muted: #556b2f;
   --color-primary: #c4622d;
-  --color-primary-ink: #f9f7f4;
+  --color-primary-ink: #1b5e20;
   --color-moss: #2e5239;
   --color-moss-ink: #f9f7f4;
   --color-caution: #b07d35;
-  --color-line: #d6d0c6;
+  --color-line: #a5d6a7;
 }
 
 .dark {

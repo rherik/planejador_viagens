@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, CalendarClock, CarFront, LocateFixed, Settings2, ChevronDown, Coffee, Heart, Sun, Moon } from "lucide-react";
+import { ArrowRight, CalendarClock, CarFront, LocateFixed, Settings2, ChevronDown, Coffee, Heart } from "lucide-react";
 import { useState } from "react";
 import type { GeoPlace, TripTimingEstimate } from "@/lib/trip-planning";
 import type { VehicleProfile } from "@/lib/route-costs";
@@ -64,7 +64,7 @@ export function TripNavbar({
   const hasAlternatives = routeAlternatives.length > 0;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-bg/95 px-3 py-3 backdrop-blur sm:px-6">
+    <header className="sticky top-0 z-30 border-b border-line bg-bg/95 px-3 py-3 sm:px-6">
       <div className="mx-auto max-w-7xl">
         <motion.div
           initial={{ opacity: 1, y: -10 }}
@@ -131,18 +131,36 @@ export function TripNavbar({
               )}
             </AnimatePresence>
 
+            {/* Theme Toggle Slider */}
             <button
               type="button"
               onClick={toggleTheme}
               title={theme === "dark" ? "Mudar para modo claro" : "Mudar para modo escuro"}
-              className="group inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-surface px-3.5 py-1.5 text-sm font-medium text-muted hover:text-fg transition hover:shadow-md"
+              className="group relative flex h-10 w-[52px] items-center rounded-full border border-line bg-surface/50 transition-all hover:bg-surface px-1"
+              aria-label="Alternar tema"
             >
-              {theme === "dark" ? (
-                <Sun className="size-4 transition-transform group-hover:scale-110" />
-              ) : (
-                <Moon className="size-4 transition-transform group-hover:scale-110" />
-              )}
-              <span className="hidden sm:inline">{theme === "dark" ? "Claro" : "Escuro"}</span>
+              <div
+                className={`absolute left-1 top-1 flex h-8 w-8 items-center justify-center rounded-full transition-transform duration-300 ${
+                  theme === "dark" ? "translate-x-[26px]" : "translate-x-0"
+                }`}
+              >
+                <motion.div
+                  initial={false}
+                  animate={{ scale: theme === "dark" ? 1 : 1 }}
+                  className="flex items-center justify-center"
+                >
+                  {theme === "dark" ? (
+                    <svg className="size-5 text-yellow-300" viewBox="0 0 24 24" fill="currentColor">
+                      <circle cx="12" cy="12" r="4" />
+                      <path d="M12 2a10 10 0 0 0 0 20 8 8 0 0 1 0-20z" />
+                    </svg>
+                  ) : (
+                    <svg className="size-5 text-yellow-400" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M12 4v2m0 12v2m8-6h-2v2h2m-10 0H4v2h2m12-4a4 4 0 1 0-8 0 4 4 0 0 0 8 0z" />
+                    </svg>
+                  )}
+                </motion.div>
+              </div>
             </button>
 
             <button
