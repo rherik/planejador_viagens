@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, CalendarClock, CarFront, LocateFixed, Settings2, ChevronDown, Coffee, Heart } from "lucide-react";
+import { ArrowRight, CalendarClock, CarFront, LocateFixed, Settings2, ChevronDown, Coffee, Heart, Moon, Sun } from "lucide-react";
 import { useState } from "react";
 import type { GeoPlace, TripTimingEstimate } from "@/lib/trip-planning";
 import type { VehicleProfile } from "@/lib/route-costs";
@@ -64,7 +64,7 @@ export function TripNavbar({
   const hasAlternatives = routeAlternatives.length > 0;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-bg/95 px-3 py-3 sm:px-6">
+    <header className="sticky top-0 z-30 border-b border-line bg-bg px-3 py-3 sm:px-6">
       <div className="mx-auto max-w-7xl">
         <motion.div
           initial={{ opacity: 1, y: -10 }}
@@ -106,7 +106,7 @@ export function TripNavbar({
                   animate={{ opacity: 1, height: "auto", y: 0 }}
                   exit={{ opacity: 0, height: 0, y: -10 }}
                   transition={{ duration: 0.2 }}
-                  className="absolute left-0 top-full -z-10 w-max max-w-xs -translate-y-2 rounded-xl border border-line bg-surface p-3 shadow-lg backdrop-blur-sm"
+                  className="absolute left-0 top-full -z-10 w-max max-w-xs -translate-y-2 rounded-xl border-2 border-line bg-surface p-3 shadow-lg"
                 >
                   <p className="text-xs font-semibold uppercase tracking-wider text-muted mb-2">Rotas alternativas</p>
                   <ul className="space-y-1.5">
@@ -116,7 +116,7 @@ export function TripNavbar({
                         initial={{ opacity: 0, x: -20 }}
                         animate={{ opacity: 1, x: 0 }}
                         transition={{ duration: 0.2, delay: idx * 0.05 }}
-                        className="rounded-lg border border-line bg-bg/50 p-2 text-xs"
+                        className="rounded-lg border border-line bg-bg p-2 text-xs"
                       >
                         <div className="flex items-center justify-between">
                           <span className="font-medium text-fg">{alt.label}</span>
@@ -136,31 +136,17 @@ export function TripNavbar({
               type="button"
               onClick={toggleTheme}
               title={theme === "dark" ? "Mudar para modo claro" : "Mudar para modo escuro"}
-              className="group relative flex h-10 w-[52px] items-center rounded-full border border-line bg-surface/50 transition-all hover:bg-surface px-1"
+              className="group relative flex h-10 w-14 shrink-0 items-center rounded-full border-2 border-line bg-surface-2 px-1 transition-all"
               aria-label="Alternar tema"
+              aria-pressed={theme === "dark"}
             >
-              <div
-                className={`absolute left-1 top-1 flex h-8 w-8 items-center justify-center rounded-full transition-transform duration-300 ${
-                  theme === "dark" ? "translate-x-[26px]" : "translate-x-0"
+              <span
+                className={`absolute left-1 top-1 flex size-7 items-center justify-center rounded-full shadow-sm transition-transform duration-300 ${
+                  theme === "dark" ? "translate-x-[20px] bg-[#f3ecdf] text-[#1c1915]" : "translate-x-0 bg-[#1b5e20] text-[#f3ecdf]"
                 }`}
               >
-                <motion.div
-                  initial={false}
-                  animate={{ scale: theme === "dark" ? 1 : 1 }}
-                  className="flex items-center justify-center"
-                >
-                  {theme === "dark" ? (
-                    <svg className="size-5 text-yellow-300" viewBox="0 0 24 24" fill="currentColor">
-                      <circle cx="12" cy="12" r="4" />
-                      <path d="M12 2a10 10 0 0 0 0 20 8 8 0 0 1 0-20z" />
-                    </svg>
-                  ) : (
-                    <svg className="size-5 text-yellow-400" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M12 4v2m0 12v2m8-6h-2v2h2m-10 0H4v2h2m12-4a4 4 0 1 0-8 0 4 4 0 0 0 8 0z" />
-                    </svg>
-                  )}
-                </motion.div>
-              </div>
+                {theme === "dark" ? <Moon className="size-4" aria-hidden /> : <Sun className="size-4" aria-hidden />}
+              </span>
             </button>
 
             <button
@@ -175,7 +161,7 @@ export function TripNavbar({
 
             <a
               href="#sobre-o-projeto"
-              className="hidden min-h-11 items-center text-sm text-muted underline decoration-line underline-offset-4 transition hover:text-fg sm:inline-flex"
+              className="hidden min-h-11 items-center text-sm text-muted underline decoration-line underline-offset-4 transition hover:text-fg hover:scale-105 sm:inline-flex"
             >
               Sobre o projeto
             </a>
@@ -183,9 +169,9 @@ export function TripNavbar({
             <button
               type="button"
               onClick={onEdit}
-              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-line px-3 text-sm font-medium transition hover:border-primary hover:text-primary sm:px-4"
+              className="group inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-line px-3 text-sm font-medium transition hover:border-primary hover:text-primary hover:scale-105 hover:shadow-md sm:px-4"
             >
-              <Settings2 className="size-4" aria-hidden />
+              <Settings2 className="size-4 transition-transform group-hover:scale-110" aria-hidden />
               <span className="hidden sm:inline">Editar viagem</span>
               <span className="sm:hidden">Editar</span>
             </button>

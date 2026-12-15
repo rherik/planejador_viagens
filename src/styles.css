@@ -4,20 +4,19 @@
   --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Fraunces", ui-serif, Georgia, serif;
   --radius: 0.9rem;
-}
 
-:root {
+  /* Declare semantic colors as Tailwind tokens so bg-*, text-* and border-* exist. */
   --color-bg: #c8e6c9;
-  --color-surface: #dcedc1;
-  --color-surface-2: #c5e1b5;
+  --color-surface: #fff8e8;
+  --color-surface-2: #e3efcf;
   --color-fg: #1b5e20;
-  --color-muted: #556b2f;
-  --color-primary: #c4622d;
-  --color-primary-ink: #1b5e20;
+  --color-muted: #365639;
+  --color-primary: #9c4321;
+  --color-primary-ink: #fff8e8;
   --color-moss: #2e5239;
   --color-moss-ink: #f9f7f4;
   --color-caution: #b07d35;
-  --color-line: #a5d6a7;
+  --color-line: #769e75;
 }
 
 .dark {
@@ -26,7 +25,7 @@
   --color-surface-2: #312a20;
   --color-fg: #f3ecdf;
   --color-muted: #b6ab9a;
-  --color-primary: #c4622d;
+  --color-primary: #d07542;
   --color-primary-ink: #1c1915;
   --color-moss: #3d6b4c;
   --color-moss-ink: #e7f2ea;
@@ -61,7 +60,19 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  /* One interaction language across CTAs, links, icon controls and dialogs. */
+  :where(button:not(:disabled), a[href], [role="button"]:not([aria-disabled="true"])) {
+    transition: scale 180ms ease, box-shadow 180ms ease;
+  }
+
   button:disabled { cursor: not-allowed; }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :where(button:not(:disabled), a[href], [role="button"]:not([aria-disabled="true"])):hover {
+    scale: 1.05;
+    box-shadow: 0 6px 16px #0002;
+  }
 }
 
 /* Leaflet stays in its own stacking context; dialogs live above it. */
@@ -77,6 +88,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :where(button, a, [role="button"]):hover { scale: none !important; }
   :where(button, a, input, select, textarea, svg) {
     transition-duration: 0s !important;
   }

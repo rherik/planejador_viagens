@@ -679,7 +679,7 @@ export function TripApp() {
 
           <div className="relative isolate z-0 min-h-[320px] overflow-hidden rounded-2xl border border-line bg-surface-2 lg:min-h-[430px]">
             <TripRouteMap origin={origin} destination={destination} waypoints={waypointPlaces} geometry={!routeLoading && route?.signature === routeSignature ? route.geometry : null} />
-            <div className="pointer-events-none absolute left-3 top-3 z-10 max-w-[calc(100%-10rem)] rounded-xl border border-line bg-bg/90 px-3 py-2 text-sm backdrop-blur">
+            <div className="pointer-events-none absolute left-3 top-3 z-10 max-w-[calc(100%-10rem)] rounded-xl border border-line bg-bg px-3 py-2 text-sm">
               {routeLoading ? "Calculando rota…" : route ? `${(route.distanceMeters / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 0 })} km rodoviários` : "O mapa mostrará a rota calculada"}
             </div>
             {navigationLinks && route && !routeLoading && route.signature === routeSignature ? (
@@ -689,11 +689,11 @@ export function TripApp() {
             ) : null}
             {route && timing ? (
               <div className="absolute bottom-3 left-3 right-3 grid grid-cols-2 gap-2 sm:left-auto sm:w-[22rem]">
-                <div className="rounded-xl border border-line bg-bg/95 p-3 backdrop-blur">
+                <div className="rounded-xl border border-line bg-bg p-3">
                   <p className="text-xs text-muted">Chegada mínima</p>
                   <p className="mt-1 font-display text-lg">{formatArrival(timing.minimumArrivalAt)}</p>
                 </div>
-                <div className="rounded-xl border border-line bg-bg/95 p-3 backdrop-blur">
+                <div className="rounded-xl border border-line bg-bg p-3">
                   <p className="text-xs text-muted">Com sua margem</p>
                   <p className="mt-1 font-display text-lg">{formatArrival(timing.plannedArrivalAt)}</p>
                 </div>
