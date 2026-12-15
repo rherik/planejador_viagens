@@ -2,12 +2,24 @@ import { jsPDF } from "jspdf";
 import type { TollEstimate } from "./route-costs.ts";
 import type { VehicleProfile, RouteCostEstimate } from "./route-costs.ts";
 
+const PRIMARY_R = 196;
+const PRIMARY_G = 98;
+const PRIMARY_B = 45; // #c4622d
+const TEXT_R = 28;
+const TEXT_G = 25;
+const TEXT_B = 21; // #1c1915 (dark mode)
+const MUTED_R = 90;
+const MUTED_G = 86;
+const MUTED_B = 79; // #5e584f
+
 export type ItineraryPdfData = {
   generatedAt: string;
   planLabel?: string;
   route: {
     origin: string;
     destination: string;
+    originCoords?: { lat: number; lon: number };
+    destinationCoords?: { lat: number; lon: number };
     departureAt: string;
     minimumArrivalAt: string;
     plannedArrivalAt: string;
@@ -31,7 +43,7 @@ function money(value: number): string {
   });
 }
 
-function formatDateTime(value: string): string {
+function formatDateTimeLong(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? value
@@ -44,13 +56,37 @@ function formatDateTime(value: string): string {
       }).format(date);
 }
 
+function buildGoogleMapsUrl(data: ItineraryPdfData): string {
+  const points: string[] = [];
+  if (data.route.originCoords) {
+    points.push(`${data.route.originCoords.lat},${data.route.originCoords.lon}`);
+  }
+  const dest = data.route.destinationCoords || data.route.originCoords;
+  if (dest) {
+    points.push(`${dest.lat},${dest.lon}`);
+  }
+  return `https://www.google.com/maps/dir/${points.join("/")}`;
+}
+
+function buildWazeUrl(data: ItineraryPdfData): string {
+  const points: string[] = [];
+  if (data.route.originCoords) {
+    points.push(`${data.route.originCoords.lat},${data.route.originCoords.lon}`);
+  }
+  const dest = data.route.destinationCoords || data.route.originCoords;
+  if (dest) {
+    points.push(`${dest.lat},${dest.lon}`);
+  }
+  return `https://www.waze.com/ul?ll=${points.join(",")}&navigate=yes`;
+}
+
 export function formatItineraryPdfLines(data: ItineraryPdfData): string[] {
   const lines = [
     `ROTA — ${data.route.origin} → ${data.route.destination}`,
     `Gerado em ${data.generatedAt}${data.planLabel ? ` · ${data.planLabel}` : ""}`,
-    `Saída: ${formatDateTime(data.route.departureAt)}`,
-    `Chegada mínima estimada: ${formatDateTime(data.route.minimumArrivalAt)}`,
-    `Chegada planejada: ${formatDateTime(data.route.plannedArrivalAt)}`,
+    `Saída: ${formatDateTimeLong(data.route.departureAt)}`,
+    `Chegada mínima estimada: ${formatDateTimeLong(data.route.minimumArrivalAt)}`,
+    `Chegada planejada: ${formatDateTimeLong(data.route.plannedArrivalAt)}`,
     `Preferência: ${data.route.daylightOnly ? "somente durante o dia (janela estimada 06h–18h)" : "dia e noite"}`,
     "",
     "VEÍCULO E PARÂMETROS",
@@ -84,6 +120,14 @@ export function formatItineraryPdfLines(data: ItineraryPdfData): string[] {
       ? data.packingItems.map((item) => `• ${item}`)
       : ["Nenhum item adicional informado."]),
     "",
+    "ROTAS COM FERROAS",
+    `Google Maps: ${buildGoogleMapsUrl(data)}`,
+    `Waze: ${buildWazeUrl(data)}`,
+    "",
+    "DOUE AO PROJETO",
+    `Pix (chave aleatória): fe628783-9bf4-4ad9-8028-f238f98f5a5c`,
+    `Link de doação: https://github.com/sponsors/rherik`,
+    "",
     "FONTES E RESSALVAS",
     "Tarifas de pedágio conforme links oficiais apresentados na plataforma; podem mudar e descontos de TAG não estão incluídos.",
     "Consumo, combustível e hospedagem são estimativas/valores informados pelo usuário. Confirme os dados, a rota e as condições da via antes da viagem.",
@@ -110,25 +154,71 @@ export function itineraryPdfFilename(origin: string, destination: string): strin
 
 export function createItineraryPdf(data: ItineraryPdfData): jsPDF {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-  const left = 16;
-  const right = 16;
+  const left = 18;
+  const right = 18;
   const width = doc.internal.pageSize.getWidth() - left - right;
-  const bottom = doc.internal.pageSize.getHeight() - 16;
-  let y = 18;
+  const bottom = doc.internal.pageSize.getHeight() - 20;
+  let y = 12;
 
-  for (const line of formatItineraryPdfLines(data)) {
-    const isHeading = line === line.toUpperCase() && line.length > 0;
-    doc.setFont("helvetica", isHeading ? "bold" : "normal");
-    doc.setFontSize(isHeading ? 11 : 9);
+  // Header: Logo/Title with accent color
+  doc.setTextColor(PRIMARY_R, PRIMARY_G, PRIMARY_B);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(24);
+  doc.text("Rota Livre", left, y);
+  y += 10;
+
+  // Subtitle
+  doc.setFontSize(12);
+  doc.setTextColor(TEXT_R, TEXT_G, TEXT_B);
+  doc.setFont("helvetica", "normal");
+  doc.text("Planejador pessoal de viagens rodoviárias", left, y);
+  y += 8;
+
+  // Accent line
+  doc.setDrawColor(PRIMARY_R, PRIMARY_G, PRIMARY_B);
+  doc.setLineWidth(0.5);
+  doc.line(left, y, left + width, y);
+  y += 12;
+
+  // Main content
+  const lines = formatItineraryPdfLines(data);
+  for (const line of lines) {
+    const isHeading = line === line.toUpperCase() && line.length > 0 && !line.startsWith("•") && !line.startsWith("http");
+    const isUrl = line.startsWith("http") || line.includes("google.com") || line.includes("waze.com");
+    const isDonation = line.includes("Pix") || line.includes("DOUE");
+
+    if (isDonation) {
+      doc.setTextColor(PRIMARY_R, PRIMARY_G, PRIMARY_B);
+      doc.setFont("helvetica", "bold");
+    } else if (isHeading) {
+      doc.setTextColor(TEXT_R, TEXT_G, TEXT_B);
+      doc.setFont("helvetica", "bold");
+    } else if (isUrl) {
+      // URLs in blue-ish color
+      doc.setTextColor(50, 50, 200);
+      doc.setFont("helvetica", "italic");
+    } else {
+      doc.setTextColor(TEXT_R, TEXT_G, TEXT_B);
+      doc.setFont("helvetica", "normal");
+    }
+
+    doc.setFontSize(isHeading || isDonation ? 11 : 8.5);
     const wrapped = doc.splitTextToSize(line || " ", width) as string[];
-    const height = Math.max(4.5, wrapped.length * 4.5);
-    if (y + height > bottom) {
+    const lineHeight = Math.max(5, wrapped.length * 4.5);
+    if (y + lineHeight > bottom) {
       doc.addPage();
-      y = 18;
+      y = 12;
     }
     doc.text(wrapped, left, y);
-    y += height + (isHeading ? 2 : 0.8);
+    y += lineHeight + (isHeading || isDonation ? 1.5 : 0.5);
   }
+
+  // Footer with attribution
+  y += 5;
+  doc.setTextColor(MUTED_R, MUTED_G, MUTED_B);
+  doc.setFontSize(7);
+  doc.setFont("helvetica", "normal");
+  doc.text("Gerado por Rota Livre - Planejador de viagens rodoviárias", left, bottom - 5);
 
   return doc;
 }
