@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, TriangleAlert } from "lucide-react";
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "motion/react";
+import { DonationModal } from "@/components/donation-modal";
 import { ResearchFeedback } from "@/components/research-feedback";
 import { RouteNavigationMenu } from "@/components/route-navigation-menu";
 import { CAR_PREP, VEHICLE_PRESETS, vehiclePresetIdFor } from "@/data/vehicles";
@@ -125,6 +126,7 @@ export function TripApp() {
   const [hasLoadedPreferences, setHasLoadedPreferences] = useState(false);
   const [tripPreferences, setTripPreferences] = useState<TripPreferences | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
+  const [donationOpen, setDonationOpen] = useState(false);
   const { currentLocation, locationMessage, requestDeviceLocation, clearDeviceLocation } = useDeviceLocation(hasLoadedPreferences && tripPreferences?.originMode === "device" && tripPreferences.autoUpdateLocation);
   const [route, setRoute] = useState<RouteResult | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
@@ -640,6 +642,7 @@ export function TripApp() {
         daylightOnly={tripPreferences?.daylightOnly ?? true}
         autoLocation={tripPreferences?.originMode === "device" && tripPreferences.autoUpdateLocation}
         onEdit={() => setSetupOpen(true)}
+        onDonate={() => setDonationOpen(true)}
         routeAlternatives={[]}
       />
 
@@ -905,6 +908,7 @@ export function TripApp() {
         onSubmit={handleSaveSetup}
         onOpenChange={setSetupOpen}
       />
+      <DonationModal isOpen={donationOpen} onClose={() => setDonationOpen(false)} />
     </div>
     </MotionConfig>
   );

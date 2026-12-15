@@ -1,9 +1,8 @@
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, CalendarClock, CarFront, LocateFixed, Settings2, Heart, Coffee, ChevronDown } from "lucide-react";
+import { ArrowRight, CalendarClock, CarFront, LocateFixed, Settings2, ChevronDown, Coffee, Heart } from "lucide-react";
 import { useState } from "react";
 import type { GeoPlace, TripTimingEstimate } from "@/lib/trip-planning";
 import type { VehicleProfile } from "@/lib/route-costs";
-import { DonationModal } from "@/components/donation-modal";
 
 function formatDeparture(value: string | null) {
   if (!value) return "Defina a saída";
@@ -44,6 +43,7 @@ export function TripNavbar({
   daylightOnly,
   autoLocation,
   onEdit,
+  onDonate,
   routeAlternatives = [],
 }: {
   origin: GeoPlace | null;
@@ -54,16 +54,15 @@ export function TripNavbar({
   daylightOnly: boolean;
   autoLocation: boolean;
   onEdit: () => void;
+  onDonate: () => void;
   routeAlternatives?: RouteAlternative[];
 }) {
-  const [donationOpen, setDonationOpen] = useState(false);
   const [showAlternatives, setShowAlternatives] = useState(false);
 
   const hasAlternatives = routeAlternatives.length > 0;
 
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-bg/95 px-3 py-3 backdrop-blur sm:px-6">
-      <DonationModal isOpen={donationOpen} onClose={() => setDonationOpen(false)} />
       <div className="mx-auto max-w-7xl">
         <motion.div
           initial={{ opacity: 1, y: -10 }}
@@ -132,7 +131,7 @@ export function TripNavbar({
 
             <button
               type="button"
-              onClick={() => setDonationOpen(true)}
+              onClick={onDonate}
               className="group inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-primary-ink transition hover:scale-105 hover:shadow-lg"
             >
               <Coffee className="size-4 transition-transform group-hover:scale-110" />
