@@ -10,7 +10,7 @@ export function RouteNavigationMenu({ links }: {
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
         <motion.button type="button" whileTap={reducedMotion ? undefined : { scale: 0.97 }}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line bg-bg/95 px-3 text-xs font-medium text-fg shadow-sm hover:border-primary">
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line bg-bg px-3 text-xs font-medium text-fg shadow-sm hover:border-primary">
           <Navigation className="size-3.5" aria-hidden />Abrir rota<ChevronDown className="size-3.5" aria-hidden />
         </motion.button>
       </DropdownMenu.Trigger>

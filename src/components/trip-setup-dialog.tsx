@@ -242,11 +242,11 @@ export function TripSetupDialog({
       <Dialog.Portal forceMount>
         <AnimatePresence>
           {open ? <motion.div key="setup-presence" initial={{ opacity: 1 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reducedMotion ? 0 : 0.18 }}>
-        <Dialog.Overlay forceMount asChild><motion.div initial={{ opacity: 1 }} animate={{ opacity: 1 }} className="fixed inset-0 z-[1000] bg-black/70 backdrop-blur-sm" /></Dialog.Overlay>
+        <Dialog.Overlay forceMount asChild><motion.div initial={{ opacity: 1 }} animate={{ opacity: 1 }} className="fixed inset-0 z-[1000] bg-black/75" /></Dialog.Overlay>
         <Dialog.Content forceMount asChild
           onOpenAutoFocus={() => { returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
           onCloseAutoFocus={(event) => { event.preventDefault(); if (returnFocus.current?.isConnected) returnFocus.current.focus(); }}>
-        <motion.div initial={{ scale: reducedMotion ? 1 : 0.985 }} animate={{ scale: 1 }} transition={{ duration: reducedMotion ? 0 : 0.2 }} layoutScroll className="fixed left-1/2 top-1/2 z-[1001] max-h-[92dvh] w-[calc(100%-1rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-2xl border border-line bg-surface p-4 shadow-2xl sm:w-[calc(100%-2rem)] sm:p-7">
+        <motion.div initial={{ scale: reducedMotion ? 1 : 0.985 }} animate={{ scale: 1 }} transition={{ duration: reducedMotion ? 0 : 0.2 }} layoutScroll className="fixed left-1/2 top-1/2 z-[1001] max-h-[92dvh] w-[calc(100%-1rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-2xl border-2 border-line bg-surface p-4 shadow-2xl sm:w-[calc(100%-2rem)] sm:p-7">
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
