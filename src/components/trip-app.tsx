@@ -640,6 +640,7 @@ export function TripApp() {
         daylightOnly={tripPreferences?.daylightOnly ?? true}
         autoLocation={tripPreferences?.originMode === "device" && tripPreferences.autoUpdateLocation}
         onEdit={() => setSetupOpen(true)}
+        routeAlternatives={[]}
       />
 
       <main>
