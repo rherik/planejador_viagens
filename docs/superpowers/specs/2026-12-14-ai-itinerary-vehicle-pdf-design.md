@@ -1,65 +1,56 @@
-# Integração de IA, veículos e PDF para o roteiro
+# IA, veículos, pedágios e PDF do roteiro
 
 Data: 2026-12-14
 Branch: `feature/ai-itinerary-pdf`
-Status: proposta para revisão antes da implementação
+Status: aprovado para implementação
 
 ## Objetivo
 
-Permitir que o usuário ajuste itens a levar, paradas/desvios e pernoites entre as localidades já cadastradas no roteiro, escolha um veículo e gere um resumo curto em PDF. Preservar o roteiro base caso nenhum serviço de IA esteja disponível.
+Permitir personalizar paradas, estadias e itens a levar entre as localidades cadastradas; escolher moto ou carro e editar os parâmetros do veículo; recalcular combustível, autonomia, abastecimentos, pedágios e total conhecido; recalcular uma explicação curta com IA; baixar um resumo em PDF. Se ambos os provedores de IA falharem, preservar o roteiro base e explicar isso na interface.
 
-## Fluxo
+## Dados e cálculos determinísticos
 
-1. A interface coleta preferências, veículo, combustível, consumo, capacidade do tanque, reserva, preço por litro e custos de estadia opcionais.
-2. Uma `createServerFn` POST valida o payload com Zod, restringe paradas aos IDs cadastrados e calcula gastos/autonomia em código determinístico.
-3. O servidor tenta a API xAI/Grok usando `XAI_API_KEY` e o endpoint Responses. Envia somente os dados necessários, com `store: false`, limite de saída e chamada apenas após ação explícita do usuário.
-4. Se xAI estiver sem chave, indisponível, limitado ou responder com erro, o servidor tenta uma única vez o modelo local em `http://127.0.0.1:3002/v1/chat/completions`. Usar uma credencial local independente (`LOCAL_LLM_API_KEY`, se exigida); nunca encaminhar `XAI_API_KEY` ao serviço local. Configurar `LOCAL_LLM_MODEL` ou detectar o modelo pelo endpoint compatível, quando autorizado.
-5. A resposta do modelo é validada novamente. O modelo sugere texto e organização do plano; não define distâncias, custos ou disponibilidade de hospedagem. O mapa, os cálculos e o PDF usam o objeto validado produzido pelo servidor.
+- Distância-base aproximada do percurso: 1.160 km, já definida no roteiro.
+- Perfil Himalayan 411: motocicleta, gasolina, tanque 15 L, 11 L utilizáveis e consumo inicial conservador de 26 km/L; valores editáveis.
+- Perfil de carro, rotulado inicialmente “Honda Civic”: valores de consumo/tanque/reserva são editáveis e explicitamente apresentados como parâmetros de simulação, não especificações de um ano/versão.
+- Calcular litros, custo de combustível, autonomia útil, número de abastecimentos após saída com tanque cheio, pedágios e total estimado. O total soma combustível + pedágios + hospedagem somente quando o usuário informar valor; itens desconhecidos não viram R$ 0 silenciosamente.
+- Categoria de pedágio: motocicleta isenta; automóvel comum de 2 eixos, categoria 1. Reboque e veículos comerciais ficam fora do escopo inicial e são sinalizados como não suportados.
+- Para a rota Rio–Brasília pela BR-040, registrar 13 praças em ordem de viagem: 3 Elovias, 3 EPR Via Mineira e 7 Via Cristais. A praça Simão Pereira em cobrança free-flow substitui a praça física anterior; não contar as duas.
+- Tarifas de automóvel categoria 1: Elovias — Xerém R$ 21,00, Areal R$ 21,00, Simão Pereira R$ 21,00; EPR Via Mineira — Barbacena, Conselheiro Lafaiete e Itabirito R$ 13,60 cada; Via Cristais — Capim Branco R$ 12,10, Curvelo R$ 12,20, Felixlândia R$ 12,40, São Gonçalo do Abaeté R$ 12,20, João Pinheiro R$ 12,30, Lagoa Grande R$ 12,50, Paracatu R$ 16,60. Total atual modelado para automóvel: 13 praças pagas, R$ 194,10. Motocicleta: 13 praças atravessadas, isenção informada para as três concessões e total R$ 0,00.
+- Manter em cada grupo de tarifas a fonte oficial e a data de vigência/consulta. Na UI e no PDF expor o link, a categoria assumida e um aviso para reconfirmar tarifas antes da viagem.
+- A IA nunca calcula distância, preço de combustível, tarifa, número de praças ou disponibilidade de hotel. Esses valores vêm de código e dados versionados; a IA só resume/recomenda dentro da lista de paradas permitidas.
 
-## Veículo e despesas
+## IA, privacidade e erros
 
-- Perfis iniciais: Himalayan 411 (valores atuais do roteiro) e um perfil editável rotulado, por exemplo, Honda Civic.
-- Para cada perfil, permitir editar classe (moto/carro), combustível, consumo em km/L, capacidade do tanque, reserva utilizável e preço por litro. Não preencher automaticamente dados do Civic sem ano/versão/combustível confirmados.
-- Recalcular litros, custo de combustível, autonomia útil e paradas de abastecimento a partir desses valores.
-- Ajustar pedágios por classe apenas quando houver tarifa estruturada no trecho; tarifa ausente deve aparecer como não informada, nunca como R$ 0. Somar hospedagem somente quando o usuário informar valor. Separar valores estimados dos informados pelo usuário.
-- Manter perfis no navegador (localStorage); não adicionar conta ou banco de dados.
+- Provedor primário: Groq Chat Completions, `GROQ_API_KEY`, `GROQ_MODEL` configurável (padrão `qwen/qwen3.8-27b`). Usar JSON mode e validar toda resposta com Zod.
+- Fallback único: endpoint OpenAI-compatible `http://127.0.0.1:3002/v1/chat/completions`, modelo configurável `LOCAL_LLM_MODEL` (padrão `auto`) e segredo independente `LOCAL_LLM_API_KEY`. Nunca enviar a chave Groq ao endpoint local.
+- Em desenvolvimento, copiar apenas `GROQ_API_KEY`, `GROQ_MODEL`, `LOCAL_LLM_API_KEY` e `LOCAL_LLM_MODEL` do carregamento Vite `.env` para o processo servidor; nunca expor essas variáveis via `VITE_` ou bundle. Em produção, usar segredos do ambiente do servidor.
+- Solicitações são iniciadas por botão, com limite global curto, timeout e no máximo uma tentativa em cada provedor. Respostas de usuário limitadas em tamanho.
+- Mostrar estado do provedor usado; se ambos falharem, exibir mensagem acionável e manter roteiro/custos atuais. Não revelar credenciais, cabeçalhos, corpo bruto do provedor ou stack trace.
+- O PDF é gerado no navegador com dados já validados, sem nova chamada de IA.
 
-## Interface, falhas e PDF
+## Interface
 
-- Formulário de preferências com itens/checklist, filtros de paradas, pernoite e perfil de veículo; botão explícito “Recalcular roteiro”.
-- Estados visíveis: processando; resultado do Grok; fallback local utilizado; e indisponibilidade total com instrução para conferir a chave/servidor e sem apagar o roteiro anterior.
-- Mensagens de usuário não devem revelar chave, cabeçalhos ou stack trace. Logs do servidor registram apenas provedor, status e correlação não sensível.
-- PDF sucinto, com veículo e parâmetros, roteiro/paradas, checklist, despesas discriminadas, estadias/links, ressalvas de estimativa e aviso de dados não confirmados.
+- Card de personalização com veículo/classe, combustível, consumo, tanque, reserva, preço por litro, paradas opcionais, cidade de pernoite, orçamento informado, itens a levar e observações do usuário.
+- Botão explícito “Recalcular com IA”. Resultado identifica se veio da Groq ou do fallback local.
+- Painel de custos com combustível, pedágios, hospedagem informada e total conhecido; tabela com as 13 praças, tarifas de moto/carro e fontes oficiais.
+- Botão para baixar PDF com roteiro, veículo/parâmetros, lista de paradas, itens, pedágios discriminados, custos e avisos.
 
-## Segurança e custos
+## Testes
 
-- Segredos apenas no ambiente do servidor; nunca em `VITE_`, no bundle ou no PDF.
-- As chamadas de xAI são disparadas pelo usuário, limitadas, sem retry em loop; a tentativa local é no máximo uma por recálculo.
-- A documentação xAI informa que a API registra uso e processa cobrança no nível da equipe. Não assumir que a chave ou o plano Grok Chat tornam a inferência API gratuita.
-- A documentação de Responses diz que respostas novas ficam armazenadas 30 dias por padrão; pedir `store: false` explicitamente.
+- Testes unitários para tarifa/count/classificação, combustível/autonomia/abastecimentos, soma dos custos, schema/whitelist e fallback Groq→local, indisponibilidade total e respostas inválidas.
+- Testes automatizados usam `fetch` simulado; não gerar tráfego real nem consumir quota.
+- Verificar com browser que seleção de Honda Civic e Himalayan recalcula custos, que a tabela mostra 13 praças, que estados de erro/fallback são legíveis, e que o PDF baixado contém veículo, pedágios e total.
+- Executar typecheck, testes, lint dos arquivos tocados, build e QA em viewport desktop/mobile.
 
-## Validação e testes
+## Observações da credencial e provedores
 
-- Unit tests para schema, whitelist de paradas, cálculo de combustível/autonomia/paradas e despesas por classe.
-- Testes de fallback: xAI sucesso; xAI falha + local sucesso; ambos falham; nenhuma chave; resposta malformada; limite/quota.
-- Não fazer chamadas reais ao modelo nos testes automatizados; testar providers com fetch simulado. Validar chave real apenas com a credencial do ambiente, sem imprimi-la, e com uma requisição mínima autorizada.
-- Verificar mobile, atualização do mapa, mensagem de fallback/indisponibilidade, PDF baixado e build de produção.
+- A chave `GROQ_API_KEY` e `LOCAL_LLM_API_KEY` foram validadas por GET `/models` (HTTP 200); isso confirma autenticação/listagem, não uma geração de texto.
+- O carregador Vite de desenvolvimento encontra ambas as variáveis no `.env`; `process.env` do Node não as recebe automaticamente. A configuração de desenvolvimento deve fazer a ponte somente do lado servidor.
+- O endpoint em `localhost:3002` lista `auto`, `fusion` e nomes de modelos Claude. Isso não prova execução local de hardware; não assumir custo zero para esse proxy.
 
-## Observações do ambiente nesta revisão
+## Referências oficiais para tarifas
 
-- A branch local está em `feature/ai-itinerary-pdf`, baseada no snapshot `217d353`.
-- `XAI_API_KEY`, `GROK_API_KEY` e `GROQ_API_KEY` não estão disponíveis no ambiente do processo nem via carregamento silencioso do `.env`; portanto, a chave informada pelo usuário ainda não pôde ser validada. Não expor nem pedir a chave no chat.
-- `127.0.0.1:3002` aceita conexão, mas `/v1/models` responde HTTP 401 `Invalid API key`; `/health` retorna HTML da aplicação, não um health endpoint. A integração local precisa da credencial correta e confirmação do modelo/endpoint compatível antes de validar uma geração real.
-- A configuração local do fallback funciona apenas quando o servidor web e o modelo estão no mesmo host/rede; `localhost` em uma implantação remota apontaria para a própria máquina da implantação.
-
-## Revisão de consistência
-
-- O LLM não é fonte de dados para distância, tarifa ou hotel; esses campos vêm de cálculo/entrada estruturada.
-- A escolha do veículo altera explicitamente autonomia e consumo, e altera pedágio apenas com tarifa existente.
-- O mesmo resultado validado alimenta mapa e PDF; indisponibilidade não substitui o roteiro base.
-- Falta credencial xAI acessível e o endpoint local está autenticado sem credencial visível, então a validação de ambos depende de configuração segura do ambiente.
-
-## Referências oficiais consultadas
-
-- xAI, “Responses | Inference API - REST API Reference” (endpoint, autenticação, modelo de exemplo e retenção de respostas).
-- xAI, “FAQ - API team management” (nível da equipe para uso e cobrança da API).
+- ANTT, tarifas Elovias e autorização do free-flow Simão Pereira.
+- ANTT, tarifa EPR Via Mineira e localização das três praças.
+- ANTT, tarifa Via Cristais vigente em setembro de 2026 e localização das praças.
