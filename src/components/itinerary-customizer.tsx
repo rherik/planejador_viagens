@@ -190,8 +190,8 @@ export function ItineraryCustomizer({
             </div>
             {isSimulationVehicle ? (
               <p className="mt-3 rounded-lg bg-surface px-3 py-2 text-xs text-muted">
-                Consumo e tanque do Civic são valores iniciais de simulação, não especificações
-                oficiais. Ajuste conforme ano, motor e combustível do seu veículo.
+                Valores iniciais são referências editáveis; confira as fontes retornadas para o
+                ano, motor e combustível do seu veículo.
               </p>
             ) : null}
           </fieldset>

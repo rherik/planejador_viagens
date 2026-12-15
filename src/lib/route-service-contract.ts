@@ -15,6 +15,11 @@ const destinationCandidateSchema = z.object({
   description: z.string().trim().max(240),
 });
 
+export const reverseLocationInputSchema = z.object({
+  lat: z.number().finite().min(-90).max(90),
+  lon: z.number().finite().min(-180).max(180),
+});
+
 export const searchPlacesInputSchema = z.object({
   query: z.string().trim().min(2).max(200),
 });

@@ -3,6 +3,9 @@
   "private": true,
   "sideEffects": false,
   "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
   "overrides": {
     "nf3": "0.3.17"
   },
@@ -16,7 +19,7 @@
     "preview:stop": "node scripts/preview.mjs stop",
     "typecheck": "tsc --noEmit",
     "check:auth": "node scripts/check-auth-invariant.mjs",
-    "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts src/lib/route-costs.test.ts src/lib/route-tolls.test.ts src/lib/trip-planning.test.ts src/lib/route-service.server.test.ts src/lib/itinerary-ai-core.test.ts src/lib/itinerary-pdf.test.ts",
+    "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts src/lib/route-costs.test.ts src/lib/route-tolls.test.ts src/lib/trip-planning.test.ts src/lib/route-service.server.test.ts src/lib/vehicle-fuel-ai.test.ts src/lib/vehicle-fuel-research.test.ts src/lib/itinerary-ai-core.test.ts src/lib/itinerary-pdf.test.ts",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
@@ -62,6 +65,7 @@
     "leaflet": "^1.9.4",
     "lightningcss": "^1.28.0",
     "lucide-react": "^0.510.0",
+    "motion": "^15.0.3",
     "nitro": "3.0.260610-beta",
     "pg": "^8.16.3",
     "react": "^19.2.0",

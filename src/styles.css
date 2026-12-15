@@ -34,4 +34,34 @@
     font-family: var(--font-sans);
     line-height: 1.5;
   }
+
+  :where(button, a, input, select, textarea):focus-visible {
+    outline: 2px solid var(--color-caution);
+    outline-offset: 3px;
+  }
+
+  :where(button, a) {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:disabled { cursor: not-allowed; }
+}
+
+/* Leaflet stays in its own stacking context; dialogs live above it. */
+.trip-place-label {
+  max-width: 13rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-color: var(--color-line);
+  background: var(--color-bg);
+  color: var(--color-fg);
+  box-shadow: 0 2px 8px #0004;
+  font-family: var(--font-sans);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :where(button, a, input, select, textarea, svg) {
+    transition-duration: 0s !important;
+  }
+  .group:hover > svg { transform: none; }
 }

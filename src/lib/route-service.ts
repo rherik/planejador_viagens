@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import {
   destinationMetricsInputSchema,
+  reverseLocationInputSchema,
   searchPlacesInputSchema,
   tripRouteInputSchema,
 } from "./route-service-contract.ts";
@@ -16,6 +17,17 @@ export const searchTripPlaces = createServerFn({ method: "POST" })
         ok: false as const,
         message: "A busca de localidade está temporariamente indisponível. Tente novamente ou use outra cidade.",
       };
+    }
+  });
+
+export const resolveTripLocation = createServerFn({ method: "POST" })
+  .validator((input: unknown) => reverseLocationInputSchema.parse(input))
+  .handler(async ({ data }) => {
+    try {
+      const { reverseGeocode } = await import("./route-service.server.ts");
+      return { ok: true as const, place: await reverseGeocode(data.lat, data.lon) };
+    } catch {
+      return { ok: false as const, message: "O GPS foi obtido, mas não conseguimos identificar a localidade agora. As coordenadas permanecem disponíveis." };
     }
   });
 

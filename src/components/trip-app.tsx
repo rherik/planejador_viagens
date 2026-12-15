@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, TriangleAlert } from "lucide-react";
+import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "motion/react";
+import { ResearchFeedback } from "@/components/research-feedback";
+import { RouteNavigationMenu } from "@/components/route-navigation-menu";
 import { CAR_PREP, VEHICLE_PRESETS, vehiclePresetIdFor } from "@/data/vehicles";
 import { prep, stops, type Kind, type Stop } from "@/data/route";
 import { DESTINATIONS } from "@/data/destinations";
@@ -14,6 +17,9 @@ import { calculateTripRoute, findDestinationMetrics, searchTripPlaces } from "@/
 import { recalculateItinerary } from "@/lib/itinerary";
 import { downloadItineraryPdf } from "@/lib/itinerary-pdf";
 import { estimateRouteCosts, estimateTolls, type RouteCostEstimate, type VehicleProfile } from "@/lib/route-costs";
+import { useRouteFuelPrice } from "@/components/use-route-fuel-price";
+import { useDeviceLocation } from "@/components/use-device-location";
+import { buildNavigationLinks, type FuelKind } from "@/lib/vehicle-fuel-ai";
 import { tollEstimateForRoute } from "@/lib/route-tolls";
 import {
   averageSpeedForVehicleClass,
@@ -115,11 +121,11 @@ function manualStop(waypoint: ManualWaypoint): Stop {
 }
 
 export function TripApp() {
+  const reducedMotion = useReducedMotion();
   const [hasLoadedPreferences, setHasLoadedPreferences] = useState(false);
   const [tripPreferences, setTripPreferences] = useState<TripPreferences | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
-  const [currentLocation, setCurrentLocation] = useState<GeoPlace | null>(null);
-  const [locationMessage, setLocationMessage] = useState<string | null>(null);
+  const { currentLocation, locationMessage, requestDeviceLocation, clearDeviceLocation } = useDeviceLocation(hasLoadedPreferences && tripPreferences?.originMode === "device" && tripPreferences.autoUpdateLocation);
   const [route, setRoute] = useState<RouteResult | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
@@ -146,6 +152,7 @@ export function TripApp() {
   const [aiError, setAiError] = useState<string | null>(null);
   const routeRequestId = useRef(0);
   const recommendationRequestId = useRef(0);
+  const manualPriceRevision = useRef(0);
   const lastRouteRequest = useRef<{
     origin: GeoPlace;
     destination: GeoPlace;
@@ -316,72 +323,6 @@ export function TripApp() {
     void refreshRecommendations(origin);
   }, [hasLoadedPreferences, origin, refreshRecommendations]);
 
-  useEffect(() => {
-    if (
-      !hasLoadedPreferences ||
-      tripPreferences?.originMode !== "device" ||
-      !tripPreferences.autoUpdateLocation
-    ) {
-      return;
-    }
-    if (!navigator.geolocation) {
-      setLocationMessage("Este navegador não oferece geolocalização. Escolha a origem manualmente.");
-      return;
-    }
-
-    setLocationMessage("Atualizando localização do dispositivo…");
-    const watchId = navigator.geolocation.watchPosition(
-      (position) => {
-        setCurrentLocation({
-          label: "Minha localização atual",
-          lat: position.coords.latitude,
-          lon: position.coords.longitude,
-        });
-        setLocationMessage(null);
-      },
-      (error) => {
-        setLocationMessage(
-          error.code === error.PERMISSION_DENIED
-            ? "Permissão de localização negada. Reabra a viagem para escolher uma cidade manualmente."
-            : "Não conseguimos atualizar a localização. Confira o sinal ou escolha uma cidade manualmente.",
-        );
-      },
-      { enableHighAccuracy: false, maximumAge: 300_000, timeout: 15_000 },
-    );
-    return () => navigator.geolocation.clearWatch(watchId);
-  }, [hasLoadedPreferences, tripPreferences?.originMode, tripPreferences?.autoUpdateLocation]);
-
-  const requestDeviceLocation = useCallback(async (): Promise<GeoPlace | null> => {
-    if (!navigator.geolocation) {
-      setLocationMessage("Este navegador não oferece geolocalização. Pesquise a origem manualmente.");
-      return null;
-    }
-    setLocationMessage("Solicitando permissão de localização…");
-    return new Promise((resolve) => {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const place = {
-            label: "Minha localização atual",
-            lat: position.coords.latitude,
-            lon: position.coords.longitude,
-          };
-          setCurrentLocation(place);
-          setLocationMessage(null);
-          resolve(place);
-        },
-        (error) => {
-          setLocationMessage(
-            error.code === error.PERMISSION_DENIED
-              ? "Permissão negada. Você pode escolher a origem digitando uma cidade."
-              : "Localização indisponível. Tente novamente ou escolha uma cidade manualmente.",
-          );
-          resolve(null);
-        },
-        { enableHighAccuracy: false, maximumAge: 300_000, timeout: 15_000 },
-      );
-    });
-  }, []);
-
   const handleSearchPlaces = useCallback(async (query: string) => {
     const result = await searchTripPlaces({ data: { query } });
     if (!result.ok) throw new Error(result.message);
@@ -395,14 +336,30 @@ export function TripApp() {
     } catch {
       // Private browsing/storage limits do not block the active trip in memory.
     }
-    if (next.originMode === "manual") setCurrentLocation(null);
+    if (next.originMode === "manual") clearDeviceLocation();
     setAiResult(null);
     setAiProvider(null);
     setAiError(null);
     if (closeSetup) setSetupOpen(false);
+  }, [clearDeviceLocation]);
+
+  const applyFuelPrice = useCallback((price: number, fuel: FuelKind, revision: number) => {
+    if (manualPriceRevision.current !== revision) return;
+    setTripPreferences((current) => {
+      if (!current || current.vehicle.fuelType !== fuel || manualPriceRevision.current !== revision) return current;
+      const next = { ...current, vehicle: { ...current.vehicle, fuelPricePerL: price } };
+      try { window.localStorage.setItem(STORAGE_KEY, serializeTripPreferences(next)); } catch { /* In-memory planning still works. */ }
+      return next;
+    });
   }, []);
+  const { lookup: fuelPriceLookup, message: fuelPriceMessage, loading: fuelPriceLoading, canRetry: canRetryFuelPrice, retry: retryFuelPrice } = useRouteFuelPrice({
+    origin, destination, fuelType: vehicle?.fuelType, route, routeSignature, routeLoading,
+    routeSummary: origin && destination ? [origin.label, ...routeViaPoints.map(point => point.label), destination.label].join(" → ") : "",
+    manualPriceRevision, onApply: applyFuelPrice,
+  });
 
   const handleSaveSetup = (next: TripPreferences) => {
+    ++manualPriceRevision.current;
     setManualWaypoints([]);
     setExcludedStopIds([]);
     setMandatoryStopIds([START_ID, DESTINATION_ID]);
@@ -427,6 +384,7 @@ export function TripApp() {
 
   const handleEditVehicle = (nextVehicle: VehicleProfile) => {
     if (!tripPreferences) return;
+    if (!Object.is(nextVehicle.fuelPricePerL, tripPreferences.vehicle.fuelPricePerL)) ++manualPriceRevision.current;
     saveTripPreferences({ ...tripPreferences, vehicle: nextVehicle }, false);
     setAiResult(null);
     setAiProvider(null);
@@ -649,6 +607,10 @@ export function TripApp() {
   };
 
   const routeLabel = origin && destination ? `${origin.label} → ${destination.label}` : "Nova viagem";
+  const navigationLinks = useMemo(
+    () => origin && destination ? buildNavigationLinks(origin, destination, routeViaPoints) : null,
+    [origin, destination, routeViaPoints],
+  );
   const vehiclePresetId = vehicle ? vehiclePresetIdFor(vehicle) : "himalayan-411";
   const canRecalculate = Boolean(route && costEstimate && timing && vehicle);
 
@@ -667,6 +629,7 @@ export function TripApp() {
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen bg-bg text-fg">
       <TripNavbar
         origin={origin}
@@ -710,11 +673,16 @@ export function TripApp() {
             {locationMessage ? <p className="mt-3 text-xs text-muted" role="status">{locationMessage}</p> : null}
           </div>
 
-          <div className="relative min-h-[320px] overflow-hidden rounded-2xl border border-line bg-surface-2 lg:min-h-[430px]">
-            <TripRouteMap origin={origin} destination={destination} waypoints={waypointPlaces} geometry={route?.geometry ?? null} />
-            <div className="pointer-events-none absolute left-3 top-3 rounded-xl border border-line bg-bg/90 px-3 py-2 text-sm backdrop-blur">
+          <div className="relative isolate z-0 min-h-[320px] overflow-hidden rounded-2xl border border-line bg-surface-2 lg:min-h-[430px]">
+            <TripRouteMap origin={origin} destination={destination} waypoints={waypointPlaces} geometry={!routeLoading && route?.signature === routeSignature ? route.geometry : null} />
+            <div className="pointer-events-none absolute left-3 top-3 z-10 max-w-[calc(100%-10rem)] rounded-xl border border-line bg-bg/90 px-3 py-2 text-sm backdrop-blur">
               {routeLoading ? "Calculando rota…" : route ? `${(route.distanceMeters / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 0 })} km rodoviários` : "O mapa mostrará a rota calculada"}
             </div>
+            {navigationLinks && route && !routeLoading && route.signature === routeSignature ? (
+              <div className="absolute right-3 top-3 z-10">
+                <RouteNavigationMenu links={navigationLinks} />
+              </div>
+            ) : null}
             {route && timing ? (
               <div className="absolute bottom-3 left-3 right-3 grid grid-cols-2 gap-2 sm:left-auto sm:w-[22rem]">
                 <div className="rounded-xl border border-line bg-bg/95 p-3 backdrop-blur">
@@ -796,9 +764,10 @@ export function TripApp() {
                   </ul>
                 ) : null}
 
-                <ul className="mt-4 divide-y divide-line rounded-xl border border-line bg-surface">
+                <motion.ul layout={reducedMotion ? false : "position"} className="mt-4 divide-y divide-line rounded-xl border border-line bg-surface">
+                  <AnimatePresence initial={false}>
                   {visibleStops.map((stop) => (
-                    <li key={stop.id}>
+                    <motion.li layout={reducedMotion ? false : "position"} initial={{ opacity: 1, y: reducedMotion ? 0 : 6 }} animate={{ y: 0 }} exit={{ opacity: 0 }} transition={{ duration: reducedMotion ? 0 : 0.2 }} key={stop.id}>
                       <div className={`flex items-start gap-3 px-3 py-3 ${stop.id === activeStop?.id ? "bg-bg/60" : ""}`}>
                         <button type="button" onClick={() => setActiveStopId(stop.id)} className="min-h-11 min-w-0 flex-1 text-left">
                           <span className="flex flex-wrap items-baseline justify-between gap-2">
@@ -811,10 +780,11 @@ export function TripApp() {
                           <button type="button" onClick={() => removeWaypoint(stop.id)} className="min-h-11 px-2 text-xs text-muted hover:text-caution">Remover</button>
                         ) : null}
                       </div>
-                    </li>
+                    </motion.li>
                   ))}
+                  </AnimatePresence>
                   {!visibleStops.length ? <li className="px-3 py-5 text-sm text-muted">Nenhuma parada corresponde a esse filtro.</li> : null}
-                </ul>
+                </motion.ul>
               </div>
 
               <article className="rounded-2xl border border-line bg-surface p-5">
@@ -882,7 +852,19 @@ export function TripApp() {
             <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-2">
               <div>
                 <h2 className="font-display text-2xl">Estimativa do veículo</h2>
-                {vehicle ? <p className="mt-2 text-sm text-muted">{vehicle.name} · {vehicle.consumptionKmPerL} km/L · tanque {vehicle.tankLiters} L · {money(vehicle.fuelPricePerL)}/L.</p> : null}
+                {vehicle ? <p className="mt-2 text-sm text-muted">{vehicle.name}{vehicle.vehicleYear ? ` · ${vehicle.vehicleYear}` : ""} · {vehicle.consumptionKmPerL} km/L · tanque {vehicle.tankLiters} L · {money(vehicle.fuelPricePerL)}/L.</p> : null}
+                <p className="mt-2 text-xs text-muted">Preço de planejamento editável. {fuelPriceLookup ? "A pesquisa é uma referência, não é preço ao vivo; confirme no posto." : "Sem preço verificado para a rota atual; o cálculo usa o valor manual/de referência anterior."}</p>
+                <ResearchFeedback state={fuelPriceLoading ? "loading" : fuelPriceMessage ? "error" : fuelPriceLookup ? "success" : null}>
+                  {fuelPriceLoading ? <p>Pesquisando preços recentes de postos no corredor da rota… Você pode continuar editando o preço manual.</p> : null}
+                  {fuelPriceMessage ? <p>{fuelPriceMessage}</p> : null}
+                  {fuelPriceLookup ? <>
+                    <p>Média pesquisada: {money(fuelPriceLookup.averagePriceBRL)}/L · {fuelPriceLookup.stations.length} posto(s) · referência {fuelPriceLookup.sampledAt}. {fuelPriceLookup.note}</p>
+                    <ul className="space-y-2">
+                      {fuelPriceLookup.stations.map((station, index) => <li key={`${station.sourceUrl}-${index}`}><a className="underline underline-offset-2" href={station.sourceUrl} target="_blank" rel="noreferrer">{station.name} · {station.location} · {money(station.priceBRL)}/L · coleta {station.sampledAt}</a></li>)}
+                    </ul>
+                  </> : null}
+                </ResearchFeedback>
+                <button type="button" onClick={retryFuelPrice} disabled={!canRetryFuelPrice || fuelPriceLoading} className="mt-3 min-h-11 rounded-full border border-line px-4 text-xs hover:border-primary disabled:opacity-50">{fuelPriceMessage ? "Tentar novamente — preços" : "Pesquisar preços novamente"}</button>
                 {costEstimate ? (
                   <ul className="mt-4 space-y-2 text-sm">
                     <li>Combustível: {costEstimate.fuelLiters.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} L · {money(costEstimate.fuelCostBRL)}.</li>
@@ -891,7 +873,7 @@ export function TripApp() {
                     <li>Total conhecido: {money(costEstimate.totalKnownCostBRL)}{costEstimate.lodgingCostProvided ? " com hospedagem informada" : "; hospedagem não informada e excluída"}.</li>
                   </ul>
                 ) : <p className="mt-3 text-sm text-caution">Informe consumo, tanque, combustível utilizável e preço por litro válidos.</p>}
-                {vehicle?.name.includes("Civic") ? <p className="mt-3 text-xs text-muted">Parâmetros iniciais do Honda Civic são apenas simulação; ajuste para ano, motor e combustível do seu veículo.</p> : null}
+                {vehicle?.name.includes("Civic") ? <p className="mt-3 text-xs text-muted">Valores iniciais são referências editáveis; confira as fontes retornadas para o ano, motor e combustível do seu veículo.</p> : null}
                 {route && timing ? <p className="mt-3 text-xs text-muted">Média de planejamento: {routeAverageSpeed.toLocaleString("pt-BR")} km/h; pausas de 15 minutos a cada 2 horas. Estimativa, não garantia de chegada.</p> : null}
               </div>
               <div>
@@ -913,7 +895,6 @@ export function TripApp() {
       </main>
 
       <TripSetupDialog
-        key={tripPreferences ? JSON.stringify(tripPreferences) : "first-trip"}
         open={setupOpen}
         initial={tripPreferences}
         deviceLocation={currentLocation}
@@ -924,6 +905,7 @@ export function TripApp() {
         onOpenChange={setSetupOpen}
       />
     </div>
+    </MotionConfig>
   );
 }
 
@@ -931,7 +913,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint: stri
   return (
     <div className="rounded-xl border border-line bg-surface px-4 py-4">
       <p className="text-xs text-muted">{label}</p>
-      <p className="mt-1 font-display text-xl">{value}</p>
+      <motion.p key={value} initial={{ opacity: 1 }} animate={{ opacity: [0.75, 1] }} transition={{ duration: 0.2 }} className="mt-1 font-display text-xl">{value}</motion.p>
       <p className="mt-1 text-xs text-muted">{hint}</p>
     </div>
   );

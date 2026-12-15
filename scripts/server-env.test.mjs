@@ -7,6 +7,7 @@ test("copies only approved server keys from Vite file env", () => {
   applyServerEnvironment(target, {
     GROQ_API_KEY: "groq-secret",
     GROQ_MODEL: "qwen/qwen3.8-27b",
+    GROQ_RESEARCH_MODEL: "openai/gpt-oss-20b",
     LOCAL_LLM_API_KEY: "local-secret",
     LOCAL_LLM_MODEL: "auto",
     GEOCODER_BASE_URL: "https://geo.example",
@@ -17,6 +18,7 @@ test("copies only approved server keys from Vite file env", () => {
   assert.deepEqual(target, {
     GROQ_API_KEY: "groq-secret",
     GROQ_MODEL: "qwen/qwen3.8-27b",
+    GROQ_RESEARCH_MODEL: "openai/gpt-oss-20b",
     LOCAL_LLM_API_KEY: "local-secret",
     LOCAL_LLM_MODEL: "auto",
     GEOCODER_BASE_URL: "https://geo.example",

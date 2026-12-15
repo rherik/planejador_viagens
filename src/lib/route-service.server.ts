@@ -62,8 +62,12 @@ export function createRouteService({
   const geocodeCache = new Map<string, GeoPlace[]>();
   let nextGeocodeRequestAt = 0;
   let geocodeQueue: Promise<void> = Promise.resolve();
+  let queuedGeocodes = 0;
 
   async function fetchGeocoderJson(url: URL): Promise<unknown> {
+    if (queuedGeocodes >= 8) throw routeServiceError();
+    queuedGeocodes++;
+    const enqueuedAt = now();
     const previous = geocodeQueue;
     let release = () => {};
     geocodeQueue = new Promise<void>((resolve) => {
@@ -71,6 +75,7 @@ export function createRouteService({
     });
     await previous;
     try {
+      if (now() - enqueuedAt > 15_000) throw routeServiceError();
       const waitMs = nextGeocodeRequestAt - now();
       if (waitMs > 0) await sleep(waitMs);
       nextGeocodeRequestAt = now() + MIN_GEOCODE_INTERVAL_MS;
@@ -80,6 +85,7 @@ export function createRouteService({
         "user-agent": APP_USER_AGENT,
       });
     } finally {
+      queuedGeocodes--;
       release();
     }
   }
@@ -129,6 +135,40 @@ export function createRouteService({
       if (oldest) geocodeCache.delete(oldest);
     }
     return places;
+  }
+
+  const reverseCache = new Map<string, { label: string; expiresAt: number }>();
+  const reverseInFlight = new Map<string, Promise<GeoPlace>>();
+  async function reverseGeocode(lat: number, lon: number): Promise<GeoPlace> {
+    if (!validPlace({ label: "GPS", lat, lon })) throw new Error("Coordenadas de localização inválidas.");
+    // Do not assign a neighbour's locality to a point across a city boundary.
+    const cacheKey = `${lat},${lon}`;
+    const cached = reverseCache.get(cacheKey);
+    if (cached && cached.expiresAt > now()) return { label: cached.label, lat, lon };
+    const pending = reverseInFlight.get(cacheKey);
+    if (pending) return pending;
+    const task = loadReverseLocation(lat, lon, cacheKey).finally(() => reverseInFlight.delete(cacheKey));
+    reverseInFlight.set(cacheKey, task);
+    return task;
+  }
+  async function loadReverseLocation(lat: number, lon: number, cacheKey: string): Promise<GeoPlace> {
+    const url = new URL(`${geocoderBaseUrl}/reverse`);
+    url.searchParams.set("format", "jsonv2");
+    url.searchParams.set("zoom", "14");
+    url.searchParams.set("addressdetails", "1");
+    url.searchParams.set("lat", String(lat));
+    url.searchParams.set("lon", String(lon));
+    const response = asRecord(await fetchGeocoderJson(url));
+    const address = asRecord(response?.address);
+    const locality = address?.city ?? address?.town ?? address?.village ?? address?.municipality ?? address?.hamlet;
+    const parts = [address?.suburb, locality, address?.state, address?.country]
+      .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+      .map((part) => part.trim());
+    const label = [...new Set(parts)].join(", ").slice(0, 200);
+    if (!label || typeof locality !== "string") throw new Error("Não foi possível identificar a localidade dessas coordenadas.");
+    reverseCache.set(cacheKey, { label, expiresAt: now() + 5 * 60_000 });
+    if (reverseCache.size > CACHE_LIMIT) reverseCache.delete(reverseCache.keys().next().value!);
+    return { label, lat, lon };
   }
 
   async function getRoute(
@@ -254,7 +294,7 @@ export function createRouteService({
     );
   }
 
-  return { searchPlaces, getRoute, getDestinationMetrics };
+  return { searchPlaces, reverseGeocode, getRoute, getDestinationMetrics };
 }
 
 const routeService = createRouteService({
@@ -265,5 +305,6 @@ const routeService = createRouteService({
 });
 
 export const searchPlaces = routeService.searchPlaces;
+export const reverseGeocode = routeService.reverseGeocode;
 export const getRoute = routeService.getRoute;
 export const getDestinationMetrics = routeService.getDestinationMetrics;

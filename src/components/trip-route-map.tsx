@@ -68,7 +68,9 @@ export function TripRouteMap({
           fillColor: color,
           fillOpacity: 1,
         }).addTo(layer);
-        marker.bindTooltip(label, { direction: "top", offset: [0, -6] });
+        const tooltip = document.createElement("span");
+        tooltip.textContent = `${label}: ${place.label}`;
+        marker.bindTooltip(tooltip, { direction: "top", offset: [0, -8], permanent: label !== "Parada", className: "trip-place-label" });
       });
       if (bounds.length > 1) {
         map.fitBounds(L.latLngBounds(bounds), { padding: [28, 28], maxZoom: 9 });
@@ -94,7 +96,7 @@ export function TripRouteMap({
     <div
       ref={host}
       className="relative z-0 isolate h-full min-h-[320px] w-full bg-surface-2"
-      aria-label="Mapa da rota"
+      aria-label={`Mapa da rota. Origem: ${origin?.label ?? "não definida"}. Destino: ${destination?.label ?? "não definido"}.`}
     />
   );
 }

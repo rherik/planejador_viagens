@@ -4,6 +4,7 @@ export type FuelType = "gasoline" | "ethanol" | "diesel";
 
 export type VehicleProfile = {
   name: string;
+  vehicleYear?: number;
   vehicleClass: TollVehicleClass;
   fuelType: FuelType;
   consumptionKmPerL: number;

@@ -5,6 +5,7 @@ export type VehiclePresetId = "himalayan-411" | "civic-simulation";
 export const VEHICLE_PRESETS: Record<VehiclePresetId, VehicleProfile> = {
   "himalayan-411": {
     name: "Royal Enfield Himalayan 411",
+    vehicleYear: 2022,
     vehicleClass: "motorcycle",
     fuelType: "gasoline",
     consumptionKmPerL: 26,

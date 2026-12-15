@@ -1,4 +1,5 @@
 import { ArrowUpRight, Clock3, MapPinned, RefreshCw } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { DESTINATIONS } from "@/data/destinations";
 import type { TollVehicleClass } from "@/data/tolls";
 import {
@@ -29,6 +30,7 @@ export function DestinationRecommendations({
   onRefresh: () => void;
   onSelect: (destination: DestinationCandidate) => void;
 }) {
+  const reducedMotion = useReducedMotion();
   const ranked = origin && metrics
     ? rankDestinations({
         destinations: DESTINATIONS,
@@ -75,7 +77,7 @@ export function DestinationRecommendations({
             disabled={!origin || loading}
             className="inline-flex min-h-11 items-center gap-2 rounded-full border border-line px-4 text-sm text-fg transition hover:border-primary disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} aria-hidden />
+            <RefreshCw className={`size-4 ${loading ? "motion-safe:animate-spin" : ""}`} aria-hidden />
             {loading ? "Buscando rotas…" : "Atualizar sugestões"}
           </button>
         </div>
@@ -100,7 +102,7 @@ export function DestinationRecommendations({
           {cards.map((destination) => {
             const available = orderedIds.has(destination.id);
             return (
-              <article key={destination.id} className="group overflow-hidden rounded-2xl border border-line bg-bg">
+              <motion.article layout={reducedMotion ? false : "position"} initial={false} whileInView={{ y: reducedMotion ? 0 : [8, 0] }} viewport={{ once: true, amount: 0.1 }} transition={{ duration: reducedMotion ? 0 : 0.25 }} key={destination.id} className="group overflow-hidden rounded-2xl border border-line bg-bg">
                 <div className="relative h-44 overflow-hidden">
                   <DestinationArt category={destination.category} id={destination.id} />
                   <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-bg/95 via-bg/55 to-transparent px-4 pb-3 pt-10">
@@ -131,7 +133,7 @@ export function DestinationRecommendations({
                     )}
                     {destination.requiresOvernight ? <span>· Pernoite recomendado</span> : null}
                   </div>
-                  <button
+                  <motion.button tabIndex={0} whileHover={reducedMotion ? undefined : { y: -2 }} whileTap={reducedMotion ? undefined : { scale: 0.98 }}
                     type="button"
                     onClick={() => onSelect(destination)}
                     className="mt-3 inline-flex min-h-11 w-full items-center justify-between rounded-xl bg-surface px-3 text-sm font-medium transition group-hover:bg-primary group-hover:text-primary-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
@@ -139,12 +141,12 @@ export function DestinationRecommendations({
                   >
                     Planejar viagem
                     <ArrowUpRight className="size-4" aria-hidden />
-                  </button>
+                  </motion.button>
                   {!available && origin ? (
                     <p className="mt-2 text-xs text-muted">ETA será calculada ao selecionar e validar a rota.</p>
                   ) : null}
                 </div>
-              </article>
+              </motion.article>
             );
           })}
         </div>

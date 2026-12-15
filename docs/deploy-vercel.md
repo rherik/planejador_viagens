@@ -5,12 +5,12 @@ Guia do projeto atualizado em 14 de dezembro de 2026. O projeto já usa TanStack
 ## 1. O que será publicado
 
 - Repositório privado: `rherik/planejador_viagens`.
-- Branch de produção recomendada: `main`.
-- Branch de trabalho atual: `feature/ai-itinerary-pdf`.
+- Branch de produção escolhida: `prod`.
+- Branch de desenvolvimento: `main`.
 - Pushes em branches diferentes da branch de produção geram Preview Deployments; pushes/merges na branch de produção geram Production Deployments.[2]
 - O servidor pessoal FreeLLM em `127.0.0.1:3002` é somente um fallback de desenvolvimento. A Vercel não consegue acessar o computador do proprietário; não configure `LOCAL_LLM_API_KEY` nem `LOCAL_LLM_MODEL` no projeto Vercel.
 
-O `main` pode ainda estar no snapshot-base enquanto a funcionalidade completa está na branch `feature/ai-itinerary-pdf`. Primeiro use o Preview da branch de feature. Para colocá-la no domínio de produção, faça merge dessa branch em `main` depois da revisão, ou altere deliberadamente a branch de produção nas configurações do projeto Vercel. Não aponte produção para uma branch sem antes conferir o conteúdo que será servido.
+Configure a branch rastreada no Dashboard da Vercel como `prod`. Criar essa branch no GitHub não altera automaticamente as configurações da Vercel. Nesta entrega `main` e `prod` devem apontar para o mesmo commit validado; mudanças futuras em `main` só chegam à produção após atualização deliberada de `prod`.
 
 ## 2. Importar o repositório privado
 
@@ -53,6 +53,7 @@ Abra **Project → Settings → Environment Variables**. As variáveis adicionad
 | `VITE_AUTH_ENABLED` | `false` | Production e Preview | O projeto não oferece login. É uma flag pública de build, não é segredo. |
 | `GROQ_API_KEY` | A chave obtida na sua conta Groq | Production; Preview somente se quiser testar IA também nele | Cadastre como Secret/Sensitive quando a interface oferecer essa opção. Nunca use prefixo `VITE_`. |
 | `GROQ_MODEL` | `openai/gpt-oss-20b` ou outro ID de produção que você escolha | Mesmos ambientes de `GROQ_API_KEY` | Opcional: o código usa `openai/gpt-oss-20b` como padrão. O catálogo oficial lista esse ID entre os modelos de produção na data deste guia; confira o catálogo antes de trocar ou fixar outro modelo.[4] |
+| `GROQ_RESEARCH_MODEL` | `openai/gpt-oss-20b` | Mesmos ambientes de `GROQ_API_KEY` | Opcional e independente de `GROQ_MODEL`; a pesquisa exige um modelo compatível com `browser_search`. Veja `docs/vehicle-fuel-ai.md`. |
 | `GEOCODER_BASE_URL` | Deixe ausente para usar `https://nominatim.openstreetmap.org` | Production/Preview, se for substituir o serviço padrão | Configure somente a URL-base, sem `/search`. |
 | `ROUTING_API_BASE_URL` | Deixe ausente para usar `https://router.project-osrm.org` | Production/Preview, se for substituir o serviço padrão | Configure somente a URL-base, sem `/route/v1/...` ou `/table/v1/...`. |
 
@@ -66,12 +67,12 @@ Se quiser IA em Preview Deployments, selecione também o ambiente **Preview** pa
 
 ## 5. Criar o primeiro Preview Deployment
 
-1. Inicie a importação usando a branch `feature/ai-itinerary-pdf` ou faça push nela depois da integração Git.
+1. Importe o repositório e use a branch `main` para conferir o Preview, mantendo `prod` como branch de produção.
 2. Aguarde a Vercel concluir instalação e build. A Vercel cria um Preview para branches que não sejam a branch de produção.[2]
 3. Abra a URL de Preview exibida no Dashboard.
 4. Confira a lista de validação da próxima seção antes de promover qualquer versão.
 
-Se o primeiro deployment for criado a partir de `main`, ele representará exatamente o código que está nessa branch; não presuma que as mudanças da branch `feature/ai-itinerary-pdf` já estejam no endereço de produção.
+Cada deployment representa o commit da branch selecionada. Confira o SHA no Dashboard antes de promovê-lo.
 
 ## 6. Checklist de validação do Preview
 
@@ -84,6 +85,9 @@ Se o primeiro deployment for criado a partir de `main`, ele representará exatam
 - As recomendações continuam selecionáveis quando o serviço de rota falha, mas não exibem distâncias inventadas.
 - Os pedágios aparecem detalhados somente no corredor suportado. Fora dele, quantidade e tarifa são “não informadas”, não R$ 0.
 - O botão de IA funciona apenas se `GROQ_API_KEY` estiver disponível para aquele ambiente; quando falha, o roteiro atual permanece.
+- A pesquisa de veículo respeita ano/combustível e mantém campos manuais quando faltam dados oficiais; preços de postos mostram data e fonte, nunca cotação ao vivo.
+- A localidade da origem aparece explicitamente, inclusive quando o GPS é usado.
+- “Abrir rota” oferece Google Maps e Waze; movimento reduzido continua utilizável.
 - O PDF contém rota, veículo, horários e custos conhecidos.
 - No DevTools, confirme que não há chave Groq em HTML, JavaScript ou requests do navegador.
 
@@ -93,14 +97,14 @@ Escolha uma destas opções:
 
 ### Opção recomendada: revisão por Pull Request
 
-1. Abra um Pull Request de `feature/ai-itinerary-pdf` para `main` no GitHub.
+1. Abra um Pull Request de `main` para `prod` no GitHub.
 2. Revise o Preview Deployment e os testes/build.
-3. Faça merge em `main` quando aprovar.
-4. A Vercel cria Production Deployment a partir da branch de produção configurada, normalmente `main`.[2]
+3. Faça merge em `prod` quando aprovar.
+4. A Vercel cria Production Deployment a partir da branch de produção configurada, neste projeto `prod`.[2]
 
-### Alternativa: usar a branch de feature como produção
+### Configurar o rastreamento de produção
 
-Em **Project → Settings → Environments → Production → Branch Tracking**, altere a branch de produção para `feature/ai-itinerary-pdf` e salve. Faça isso somente se quiser que commits futuros nessa branch sejam publicados diretamente. A Vercel permite alterar a branch rastreada para produção.[2]
+Em **Project → Settings → Environments → Production → Branch Tracking**, selecione `prod` e salve. Commits futuros nessa branch serão publicados diretamente. A Vercel permite alterar a branch rastreada para produção.[2]
 
 ## 8. Domínio próprio
 

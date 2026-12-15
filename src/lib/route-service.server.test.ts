@@ -12,6 +12,57 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
+test("reverse geocoding returns an explicit locality while preserving exact device coordinates", async () => {
+  let calls = 0;
+  const service = createRouteService({
+    now: () => 10_000,
+    sleep: async () => {},
+    fetchImpl: async (input) => {
+      calls++;
+      const url = new URL(String(input));
+      assert.equal(url.pathname, "/reverse");
+      assert.equal(url.searchParams.get("zoom"), "14");
+      return jsonResponse({ address: { suburb: "Tijuca", city: "Rio de Janeiro", state: "Rio de Janeiro", country: "Brasil" } });
+    },
+  });
+  const first = await service.reverseGeocode(-22.912345, -43.234567);
+  assert.equal(first.label, "Tijuca, Rio de Janeiro, Brasil");
+  assert.equal(first.lat, -22.912345);
+  const second = await service.reverseGeocode(-22.912345, -43.234567);
+  assert.equal(second.lat, -22.912345);
+  assert.equal(second.label, first.label);
+  assert.equal(calls, 1);
+});
+
+test("reverse geocoding does not share locality labels across distinct coordinates", async () => {
+  let calls = 0;
+  const service = createRouteService({ sleep: async () => {}, fetchImpl: async () => {
+    calls++;
+    return jsonResponse({ address: { city: calls === 1 ? "Cidade A" : "Cidade B", country: "Brasil" } });
+  } });
+  assert.match((await service.reverseGeocode(-22.912345, -43.234567)).label, /Cidade A/);
+  assert.match((await service.reverseGeocode(-22.912346, -43.234568)).label, /Cidade B/);
+});
+
+test("simultaneous identical GPS lookups share one external request", async () => {
+  let calls = 0;
+  const service = createRouteService({ sleep: async () => {}, fetchImpl: async () => {
+    calls++;
+    return jsonResponse({ address: { city: "Rio de Janeiro", country: "Brasil" } });
+  } });
+  const results = await Promise.all(Array.from({ length: 8 }, () => service.reverseGeocode(-22.9, -43.2)));
+  assert.equal(results.length, 8);
+  assert.equal(calls, 1);
+});
+
+test("reverse geocoding rejects missing locality or invalid GPS without inventing a city", async () => {
+  let calls = 0;
+  const service = createRouteService({ fetchImpl: async () => { calls++; return jsonResponse({ error: "Unable to geocode" }); } });
+  await assert.rejects(service.reverseGeocode(NaN, -43));
+  assert.equal(calls, 0);
+  await assert.rejects(service.reverseGeocode(-22, -43));
+});
+
 test("manual geocoding maps Nominatim results and caches the normalized query", async () => {
   let calls = 0;
   const service = createRouteService({
@@ -72,6 +123,13 @@ test("serializes concurrent public geocoding requests at least one second apart"
   );
 
   assert.deepEqual(startTimes, [10_000, 11_100, 12_200]);
+});
+
+test("geocoding caps the warm-instance queue instead of accumulating unlimited public requests", async () => {
+  const service = createRouteService({ sleep: async () => {}, fetchImpl: async () => jsonResponse([{ display_name: "Fixture", lat: -22, lon: -43 }]) });
+  const results = await Promise.allSettled(Array.from({ length: 20 }, (_, index) => service.searchPlaces(`Cidade ${index}`)));
+  assert.equal(results.filter((result) => result.status === "fulfilled").length, 8);
+  assert.equal(results.filter((result) => result.status === "rejected").length, 12);
 });
 
 test("route service converts OSRM distance, duration, and GeoJSON coordinates", async () => {

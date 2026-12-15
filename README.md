@@ -4,22 +4,23 @@ Planejador pessoal de viagens rodoviárias para quem viaja de carro ou motocicle
 
 ## O que a plataforma faz
 
-- Solicita localização pelo navegador somente quando a pessoa escolhe essa opção; também aceita origem e destino pesquisados manualmente.
+- Solicita localização pelo navegador somente quando a pessoa escolhe essa opção; identifica a localidade do GPS e também aceita origem e destino pesquisados manualmente. Sem nome disponível, exibe as coordenadas.
 - Atualiza a localização durante o uso quando a pessoa autorizou o acompanhamento. Coordenadas de GPS não são gravadas nas preferências persistidas.
 - Recomenda destinos brasileiros a partir da origem disponível, considerando distância/tempo rodoviário estimados, veículo e preferência de viagem diurna.
 - Calcula percurso e geometria de rota via OSRM; exibe distância, estimativa mínima de chegada, margem planejada, pausas e janela diurna aproximada (06h–18h).
-- Permite ajustar classe e parâmetros do veículo: combustível, consumo, tanque, combustível utilizável e preço por litro.
+- Ajusta classe, modelo/ano e parâmetros do veículo: combustível, consumo, tanque, combustível utilizável e preço por litro. O assistente pode pesquisar com IA dados oficiais de consumo e tanque, exibindo a fonte para conferência.
 - Estima combustível e paradas para abastecimento; soma hospedagem somente quando o usuário informa um custo.
 - Exibe pedágios individualizados e soma as tarifas cadastradas apenas no corredor Rio de Janeiro–Brasília pela BR-040, sem apresentar tarifa desconhecida como R$ 0.
-- Usa IA Groq no servidor para organizar paradas já cadastradas e sugerir itens. A IA não calcula valores nem substitui os cálculos determinísticos do aplicativo.
+- Usa IA Groq no servidor para buscar especificações veiculares e referências de preços de postos no corredor escolhido, além de organizar paradas e sugerir itens. Distâncias, custos e estimativas continuam calculados pelo aplicativo; os dados encontrados pela web são referências sujeitas a conferência.
 - Permite criar paradas adicionais, manter/evitar paradas, marcar checklist e baixar um resumo em PDF.
 - Permite fechar o assistente inicial sem preencher dados e explorar a plataforma antes de configurar uma viagem.
 
 ## Limites e transparência
 
 - Este é um planejador, não um serviço de agência, reserva ou navegação curva a curva.
+- O mapa oferece atalhos para abrir a rota no Google Maps ou no Waze. O Waze pode recalcular a partir da localização atual e não recebe as paradas intermediárias do planejador.
 - A plataforma não fornece trânsito ao vivo, disponibilidade de hospedagem ou garantia de chegada.
-- Rotas, tempos, consumo e custos são estimativas. Preço de combustível e estadia dependem dos valores informados pelo usuário.
+- Rotas, tempos, consumo e custos são estimativas. O preço de combustível pode vir de pesquisa web com IA, mas não é cotação em tempo real e deve ser confirmado no posto; a estadia depende dos valores informados pelo usuário.
 - A lista de pedágios cobre somente o corredor cadastrado da BR-040. Fora dele — ou quando se adiciona uma parada intermediária personalizada — quantidade e tarifas ficam como não informadas e não entram no total.
 - O FreeLLM em `127.0.0.1:3002` é um fallback pessoal de desenvolvimento local. Uma aplicação publicada na Vercel não consegue acessar o computador do proprietário; o fallback local é desabilitado em produção.
 - O projeto usa Nominatim/OpenStreetMap para busca de localidades e OSRM para rotas. Veja `docs/deploy-vercel.md` para as políticas e limitações dos serviços públicos, atribuição e opções de configuração.
@@ -27,7 +28,7 @@ Planejador pessoal de viagens rodoviárias para quem viaja de carro ou motocicle
 ## Stack
 
 - React 19, TypeScript, TanStack Start/Router e Vite.
-- Tailwind CSS v4, Radix UI e Leaflet.
+- Tailwind CSS v4, Radix UI, Leaflet e Motion (`motion/react`), respeitando movimento reduzido.
 - Zod para validar dados de entrada e respostas da IA.
 - Groq API server-side, com FreeLLM pessoal apenas no ambiente local de desenvolvimento.
 - jsPDF para o resumo em PDF.
@@ -59,6 +60,7 @@ Crie um arquivo `.env` local (ele é ignorado pelo Git) se for usar a Groq ou o 
 ```dotenv
 GROQ_API_KEY=<chave-da-sua-conta-groq>
 GROQ_MODEL=openai/gpt-oss-20b
+GROQ_RESEARCH_MODEL=openai/gpt-oss-20b
 
 # Somente para o FreeLLM executado neste computador durante desenvolvimento:
 LOCAL_LLM_API_KEY=<chave-local>
@@ -87,7 +89,7 @@ A etapa de migração não exige banco de dados para o planejador atual: sem `DA
 
 ## Como os custos são calculados
 
-1. Combustível: distância rodoviária calculada × consumo informado × preço informado por litro.
+1. Combustível: distância rodoviária ÷ consumo (km/L) × preço por litro. O preço pode ser preenchido automaticamente pela média calculada de postos da pesquisa web; sem resultado válido, usa o valor manual/de referência identificado.
 2. Abastecimentos: estimados pela capacidade do tanque e pelo volume utilizável configurados.
 3. Pedágio: soma das praças cadastradas para a BR-040 Rio–Brasília e a classe de veículo; motocicletas são tratadas conforme a isenção cadastrada nas fontes.
 4. Hospedagem: entra na soma somente quando o usuário informar um valor.
@@ -97,11 +99,13 @@ Os parâmetros iniciais de veículo são editáveis; o Honda Civic é identifica
 
 ## IA e privacidade
 
-- O navegador envia o pedido de itinerário à função de servidor; chaves de provedor não são incluídas no bundle público.
+- O navegador envia pedidos às funções de servidor; chaves de provedor não são incluídas no bundle público. As pesquisas enviam à Groq os dados do veículo e referências geográficas necessárias. A geocodificação reversa envia coordenadas ao serviço de localidades configurado.
 - A resposta é validada por schema e limitada às paradas fornecidas. Custos, distância e estimativas são calculados pelo aplicativo.
 - O FreeLLM local é considerado apenas em desenvolvimento e somente se responder em `127.0.0.1:3002`; produção usa Groq e mantém o itinerário atual se a IA falhar.
 - A localização do navegador exige permissão explícita e pode ser negada. A origem manual permanece disponível.
 - O projeto não grava histórico de coordenadas GPS; preferências de rota e veículo são locais ao navegador.
+
+Detalhes de pesquisa, fontes, limites, navegação externa e testes: [`docs/vehicle-fuel-ai.md`](docs/vehicle-fuel-ai.md).
 
 ## Publicação
 
