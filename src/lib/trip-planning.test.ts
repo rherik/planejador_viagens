@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { estimateTripTiming, rankDestinations, serializeTripPreferences } from "./trip-planning.ts";
+import { estimateRouteCosts } from "./route-costs.ts";
+
+const car = {
+  name: "Honda Civic (simulação)",
+  vehicleClass: "car" as const,
+  fuelType: "gasoline" as const,
+  consumptionKmPerL: 10,
+  tankLiters: 50,
+  usableLiters: 45,
+  fuelPricePerL: 6.4,
+};
+
+test("minimum arrival includes a rest break and a longer plan never shortens it", () => {
+  const departureAt = new Date(2026, 11, 14, 15, 0);
+  const minimum = estimateTripTiming({
+    distanceKm: 240,
+    averageSpeedKmH: 80,
+    departureAt,
+    daylightOnly: false,
+  });
+  const extended = estimateTripTiming({
+    distanceKm: 240,
+    averageSpeedKmH: 80,
+    departureAt,
+    daylightOnly: false,
+    extraMinutes: 120,
+  });
+
+  assert.equal(minimum.drivingMinutes, 180);
+  assert.equal(minimum.restStops, 1);
+  assert.equal(minimum.minimumTravelMinutes, 195);
+  assert.equal(minimum.minimumArrivalAt.getHours(), 18);
+  assert.equal(minimum.minimumArrivalAt.getMinutes(), 15);
+  assert.equal(extended.plannedArrivalAt.getTime() - minimum.minimumArrivalAt.getTime(), 120 * 60_000);
+});
+
+test("daylight-only arrival pauses overnight and resumes at the daylight window", () => {
+  const estimate = estimateTripTiming({
+    distanceKm: 240,
+    averageSpeedKmH: 80,
+    departureAt: new Date(2026, 11, 14, 15, 0),
+    daylightOnly: true,
+  });
+
+  assert.equal(estimate.minimumArrivalAt.getDate(), 15);
+  assert.equal(estimate.minimumArrivalAt.getHours(), 6);
+  assert.equal(estimate.minimumArrivalAt.getMinutes(), 15);
+});
+
+test("recommendations rank actual route duration and mark trips that need an overnight", () => {
+  const ranked = rankDestinations({
+    destinations: [
+      {
+        id: "far",
+        name: "Destino distante",
+        lat: -20,
+        lon: -45,
+        category: "natureza",
+        description: "Escapada de estrada",
+      },
+      {
+        id: "near",
+        name: "Destino próximo",
+        lat: -21,
+        lon: -44,
+        category: "natureza",
+        description: "Viagem curta",
+      },
+    ],
+    routeMetrics: {
+      far: { distanceMeters: 720_000, durationSeconds: 36_000 },
+      near: { distanceMeters: 180_000, durationSeconds: 7_200 },
+    },
+    averageSpeedKmH: 72,
+    daylightOnly: true,
+    dailyDriveLimitMinutes: 480,
+  });
+
+  assert.deepEqual(ranked.map((item) => item.id), ["near", "far"]);
+  assert.equal(ranked[0]?.requiresOvernight, false);
+  assert.equal(ranked[1]?.requiresOvernight, true);
+});
+
+test("device GPS coordinates are not persisted in trip preferences", () => {
+  const serialized = serializeTripPreferences({
+    version: 1,
+    originMode: "device",
+    origin: { label: "Localização atual", lat: -23.55, lon: -46.63 },
+    destination: { label: "Paraty, RJ", lat: -23.22, lon: -44.71 },
+    vehicle: car,
+    departureAt: "2026-12-14T08:00",
+    daylightOnly: true,
+    extraMinutes: 120,
+    autoUpdateLocation: true,
+  });
+  const saved = JSON.parse(serialized) as { origin: unknown; originMode: string };
+
+  assert.equal(saved.originMode, "device");
+  assert.equal(saved.origin, null);
+});
+
+test("unknown toll cost stays unknown and is not silently included as zero", () => {
+  const estimate = estimateRouteCosts({
+    distanceKm: 240,
+    vehicle: car,
+    tolls: null,
+  });
+
+  assert.equal(estimate.tollCostBRL, null);
+  assert.equal(estimate.tollPlazaCount, null);
+  assert.equal(estimate.totalKnownCostBRL, estimate.fuelCostBRL);
+});

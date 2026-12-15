@@ -3,7 +3,7 @@ import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import appCss from "../styles.css?url";
 
-const APP_NAME = "Rota 040";
+const APP_NAME = "Rota Livre — Planejador de viagens rodoviárias";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -14,7 +14,7 @@ export const Route = createRootRoute({
       {
         name: "description",
         content:
-          "Roteiro de moto do Rio de Janeiro a Brasília pela BR-040, 4 e 5 de janeiro de 2027, na Himalayan 411.",
+          "Planejador pessoal de viagens rodoviárias: localização opcional pelo navegador, recomendações por origem, rotas e custos estimados para carro e moto, IA e PDF.",
       },
       { name: "theme-color", content: "#1c1915" },
     ],

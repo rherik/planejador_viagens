@@ -1,0 +1,77 @@
+import type { DestinationCandidate } from "@/lib/trip-planning";
+
+/** Curated Brazil road-trip destinations; distance and ETA are fetched per origin. */
+export const DESTINATIONS: DestinationCandidate[] = [
+  {
+    id: "paraty",
+    name: "Paraty, RJ",
+    lat: -23.2196461,
+    lon: -44.7154196,
+    category: "Litoral e história",
+    description: "Baía, praias e centro histórico para uma viagem de fim de semana.",
+  },
+  {
+    id: "ouro-preto",
+    name: "Ouro Preto, MG",
+    lat: -20.3856712,
+    lon: -43.5036166,
+    category: "Cultura",
+    description: "Arquitetura histórica e ruas de pedra na serra mineira.",
+  },
+  {
+    id: "foz-iguacu",
+    name: "Foz do Iguaçu, PR",
+    lat: -25.5304023,
+    lon: -54.5830692,
+    category: "Natureza",
+    description: "Uma viagem longa com natureza como destino principal.",
+  },
+  {
+    id: "chapada-veadeiros",
+    name: "Alto Paraíso de Goiás, GO",
+    lat: -14.1304779,
+    lon: -47.5100161,
+    category: "Ecoturismo",
+    description: "Base para explorar trilhas, rios e paisagens do cerrado.",
+  },
+  {
+    id: "bonito",
+    name: "Bonito, MS",
+    lat: -21.1264766,
+    lon: -56.4902208,
+    category: "Natureza",
+    description: "Rios, grutas e atividades que pedem mais de um dia no destino.",
+  },
+  {
+    id: "florianopolis",
+    name: "Florianópolis, SC",
+    lat: -27.5973002,
+    lon: -48.5496098,
+    category: "Praias",
+    description: "Litoral com praias e bairros para montar um roteiro próprio.",
+  },
+  {
+    id: "gramado",
+    name: "Gramado, RS",
+    lat: -29.3792858,
+    lon: -50.8737019,
+    category: "Serra",
+    description: "Cidade serrana para combinar com outras paradas da região.",
+  },
+  {
+    id: "barreirinhas",
+    name: "Barreirinhas, MA",
+    lat: -2.7541271,
+    lon: -42.8259693,
+    category: "Natureza",
+    description: "Ponto de partida para conhecer os Lençóis Maranhenses.",
+  },
+  {
+    id: "brasilia",
+    name: "Brasília, DF",
+    lat: -15.7939,
+    lon: -47.8828,
+    category: "Arquitetura",
+    description: "Parques, arquitetura moderna e espaços abertos para um roteiro urbano.",
+  },
+];

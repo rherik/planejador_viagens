@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { applyServerEnvironment } from "./server-env.mjs";
+
+test("copies only approved server keys from Vite file env", () => {
+  const target = {};
+  applyServerEnvironment(target, {
+    GROQ_API_KEY: "groq-secret",
+    GROQ_MODEL: "qwen/qwen3.8-27b",
+    LOCAL_LLM_API_KEY: "local-secret",
+    LOCAL_LLM_MODEL: "auto",
+    GEOCODER_BASE_URL: "https://geo.example",
+    ROUTING_API_BASE_URL: "https://routes.example",
+    VITE_GROQ_API_KEY: "must-not-copy",
+    OTHER_SECRET: "must-not-copy",
+  });
+  assert.deepEqual(target, {
+    GROQ_API_KEY: "groq-secret",
+    GROQ_MODEL: "qwen/qwen3.8-27b",
+    LOCAL_LLM_API_KEY: "local-secret",
+    LOCAL_LLM_MODEL: "auto",
+    GEOCODER_BASE_URL: "https://geo.example",
+    ROUTING_API_BASE_URL: "https://routes.example",
+  });
+});
+
+test("preserves explicit process environment values over file values", () => {
+  const target = { GROQ_API_KEY: "shell-key", LOCAL_LLM_MODEL: "local-override" };
+  applyServerEnvironment(target, {
+    GROQ_API_KEY: "file-key",
+    LOCAL_LLM_MODEL: "auto",
+  });
+  assert.equal(target.GROQ_API_KEY, "shell-key");
+  assert.equal(target.LOCAL_LLM_MODEL, "local-override");
+});
+
+test("ignores empty file entries", () => {
+  const target = {};
+  applyServerEnvironment(target, { GROQ_API_KEY: "", LOCAL_LLM_API_KEY: "  " });
+  assert.deepEqual(target, {});
+});
