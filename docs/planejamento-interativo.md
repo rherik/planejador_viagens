@@ -7,7 +7,7 @@
 
 ## Google Maps e preços de postos
 
-A opção atual “Abrir rota” usa Maps URLs, sem credencial Google. Não há API Google Places ligada ao planejador. Places Text Search (New) pode buscar estabelecimentos próximos de uma polilinha e alguns postos oferecem `fuelOptions.fuelPrices` com data `updateTime`, mas são os últimos valores conhecidos, sem garantia de cobertura ou preço atual no Brasil. Os termos proíbem combinar conteúdo Places com o mapa Leaflet/OpenStreetMap presente na página. Uma integração distinta exigiria faturamento autorizado, quota, atribuição, teste de cobertura, desenho compatível com as regras Google e avaliação de custos. A ANP oferece levantamento semanal amostral; também não representa preço instantâneo de todos os postos.
+A opção atual “Abrir rota” usa Maps URLs, sem credencial Google. Não há API Google Places ligada ao planejador. Places Text Search (New) pode buscar estabelecimentos próximos de uma polilinha e alguns postos oferecem `fuelOptions.fuelPrices` com data `updateTime`, mas são os últimos valores conhecidos, sem garantia de cobertura ou preço atual no Brasil. Os termos proíbem combinar conteúdo obtido pela Places API (New) com o mapa Leaflet/OpenStreetMap presente na página. Há uma exceção específica para o Places UI Kit, sujeita a regras próprias de atribuição e uso; ela não autoriza simplesmente transferir resultados da API para o Leaflet. Uma integração distinta exigiria faturamento autorizado, quota, atribuição, teste de cobertura, desenho compatível com as regras Google e avaliação de custos. A ANP oferece levantamento semanal amostral; também não representa preço instantâneo de todos os postos.
 
 Referências oficiais:
 
