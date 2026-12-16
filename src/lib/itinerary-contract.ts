@@ -24,13 +24,13 @@ export const itineraryAIInputSchema = z.object({
   packingItems: z.array(z.string().trim().min(1).max(100)).max(30),
   preferences: z.string().trim().max(1600),
   vehicle: z.object({
-    name: z.string().trim().min(1).max(80),
-    vehicleClass: z.enum(["car", "motorcycle"]),
-    fuelType: z.enum(["gasoline", "ethanol", "diesel"]),
-    consumptionKmPerL: z.number().positive().max(100),
-    tankLiters: z.number().positive().max(500),
-    usableLiters: z.number().positive().max(500),
-    fuelPricePerL: z.number().positive().max(1000),
+  name: z.string().trim().min(1).max(80),
+  vehicleClass: z.enum(["car", "motorcycle"]),
+  fuelType: z.enum(["gasoline", "ethanol", "diesel"]),
+  consumptionKmPerL: z.number().positive().max(100),
+  tankLiters: z.number().positive().max(500),
+  usableLiters: z.number().positive().max(500).optional(),
+  fuelPricePerL: z.number().positive().max(1000),
   }),
 });
 

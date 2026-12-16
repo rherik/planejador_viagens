@@ -6,10 +6,11 @@ import { chromium } from "playwright";
 
 const base = process.env.QA_BASE_URL ?? "http://127.0.0.1:8080";
 /** @param {import("node:test").TestContext} t */
-async function setup(t, viewport = { width: 1280, height: 900 }, mode = "dialog", reducedMotion = /** @type {"reduce" | "no-preference"} */ ("reduce")) {
+async function setup(t, viewport = { width: 1280, height: 900 }, mode = "dialog", reducedMotion = /** @type {"reduce" | "no-preference"} */ ("reduce"), initialWaypoints = /** @type {Array<{label:string, lat:number, lon:number}>} */ ([]), realPdf = false) {
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport, reducedMotion });
+  if (initialWaypoints.length) await page.addInitScript(waypoints => localStorage.setItem("rota-livre.manual-waypoints.v1", JSON.stringify(waypoints)), initialWaypoints);
   /** @type {string[]} */
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -20,10 +21,13 @@ async function setup(t, viewport = { width: 1280, height: 900 }, mode = "dialog"
   }));
   await page.route("**/src/lib/route-service.ts*", route => route.fulfill({
     contentType: "application/javascript",
-    body: `export const calculateTripRoute = input => {window.fixture.routeCalls.push(input.data); return new Promise(resolve => window.fixture.resolveRoute = resolve);};
+    body: `export const calculateTripRoute = input => {window.fixture.routeCalls.push(input.data); return new Promise(resolve => { window.fixture.routeResolvers.push(resolve); window.fixture.resolveRoute = resolve; });};
       export const findDestinationMetrics = async () => ({ok:false,message:'Fixture: sem recomendações remotas'});
       export const searchTripPlaces = async ({data}) => ({ok:true,places:[{label:data.query,lat:-21.5,lon:-43.5}]});
       export const resolveTripLocation = async ({data}) => ({ok:true,place:{...data,label:'Cidade GPS fixture'}});`,
+  }));
+  if (!realPdf) await page.route("**/src/lib/itinerary-pdf.ts*", route => route.fulfill({
+    contentType:"application/javascript", body:"export const downloadItineraryPdf = data => { window.fixture.pdfData = data; };",
   }));
   await page.route("**/src/lib/route-weather-lookup.ts*", route => route.fulfill({
     contentType:"application/javascript", body:`export const findRouteWeather = async input => { window.fixture.weatherCalls.push(input.data); return window.fixture.weatherSuccess ? {ok:true,points:input.data.points.map(point => ({...point,forecastAt:point.eta,temperatureC:28,precipitationProbability:20,weatherCode:0}))} : {ok:false,message:'Fixture: previsão indisponível'}; };`,
@@ -39,7 +43,7 @@ async function setup(t, viewport = { width: 1280, height: 900 }, mode = "dialog"
       const React = (await import(reactUrl)).default;
       const {createRoot} = (await import('/node_modules/.vite/deps/react-dom_client.js')).default;
       const {TripSetupDialog} = await import('/src/components/trip-setup-dialog.tsx');
-      window.fixture = {calls: [], fuelCalls: [], routeCalls: [], weatherCalls: []};
+      window.fixture = {calls: [], fuelCalls: [], routeCalls: [], routeResolvers: [], weatherCalls: []};
       const {VEHICLE_PRESETS} = await import('/src/data/vehicles.ts');
       if ('${mode}' === 'app') localStorage.setItem('rota-livre.trip-preferences.v1', JSON.stringify({version:1, originMode:'manual',origin:{label:'Origem fixture',lat:-22,lon:-44},destination:{label:'Destino fixture',lat:-21,lon:-43},vehicle:VEHICLE_PRESETS['himalayan-411'],departureAt:new Date(Date.now()+2*60*60*1000).toISOString().slice(0,16),daylightOnly:true,extraMinutes:0,autoUpdateLocation:false}));
       function Harness() { const [open, setOpen] = React.useState(true); return React.createElement(React.Fragment, null,
@@ -57,7 +61,7 @@ async function setup(t, viewport = { width: 1280, height: 900 }, mode = "dialog"
 }
 const specsFixture = {
   ok: true,
-  specs: { vehicleName:"Fixture Oficial", year:2022, fuelType:"gasoline", tankLiters:18,
+  specs: { vehicleName:"Royal Enfield Himalayan 411", year:2022, fuelType:"gasoline", tankLiters:18,
     consumptionKmPerL:null, sourceName:"Fabricante fixture", sourceUrl:"https://example.com/fixture",
     tankSourceUrl:"https://example.com/fixture/tank", consumptionSourceUrl:null, note:"Fixture sintética; nenhum dado real." },
 };
@@ -70,19 +74,38 @@ test("fixture: ignore vehicle response after model changes", async t => {
   await page.waitForTimeout(200);
   assert.equal(await page.getByLabel("Marca, modelo e versão").inputValue(), "Novo modelo manual");
   assert.equal(await page.getByText("Dados encontrados:", {exact:false}).count(), 0);
-  assert.equal(await page.getByLabel("Tanque (L)", {exact:true}).inputValue(), "");
+  assert.equal(await page.getByLabel(/^Tanque \(L\)/).inputValue(), "");
 });
 
 test("fixture: partial official data retains manual consumption and explains missing fields", async t => {
   const page = await setup(t);
-  await page.getByLabel("Consumo (km/L)", {exact:true}).fill("27");
+  await page.getByLabel(/^Consumo \(km\/L\)/).fill("27");
   await page.getByRole("button", {name:"Buscar dados oficiais com IA"}).click();
   assert.equal(await page.evaluate(() => Reflect.get(window, "fixture").calls[0].fuelType), "gasoline");
-  await page.evaluate(result => Reflect.get(window, "fixture").resolveSpecs(result), specsFixture);
+  const activeName = await page.getByLabel("Marca, modelo e versão").inputValue();
+  await page.evaluate(result => Reflect.get(window, "fixture").resolveSpecs(result), { ...specsFixture, specs: { ...specsFixture.specs, vehicleName: activeName } });
   await page.getByText("Consumo oficial não encontrado", {exact:false}).waitFor();
-  assert.equal(await page.getByLabel("Consumo (km/L)", {exact:true}).inputValue(), "27");
-  assert.equal(await page.getByLabel("Tanque (L)", {exact:true}).inputValue(), "18");
+  assert.equal(await page.getByLabel(/^Consumo \(km\/L\)/).inputValue(), "27");
+  assert.equal(await page.getByLabel(/^Tanque \(L\)/).inputValue(), "18");
   assert.equal(await page.getByRole("link", {name:"Fonte do tanque"}).getAttribute("href"), specsFixture.specs.tankSourceUrl);
+});
+
+test("fixture: partial official tank data clears incompatible old usable volume", async t => {
+  const page = await setup(t);
+  await page.getByRole("button", {name:"Buscar dados oficiais com IA"}).click();
+  const activeName = await page.getByLabel("Marca, modelo e versão").inputValue();
+  await page.evaluate(result => Reflect.get(window, "fixture").resolveSpecs(result), { ...specsFixture, specs: { ...specsFixture.specs, vehicleName: activeName } });
+  await page.getByText("Dados encontrados:", {exact:false}).waitFor();
+  assert.equal(await page.getByLabel(/^Tanque \(L\)/).inputValue(), "18");
+  assert.equal(await page.getByLabel(/^Combustível utilizável \(L\)/).inputValue(), "");
+});
+
+test("fixture: changing fuel in trip setup clears incompatible consumption and price", async t => {
+  const page = await setup(t);
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("select").first().selectOption("ethanol");
+  assert.equal(await dialog.getByLabel("Consumo (km/L)").inputValue(), "");
+  assert.equal(await dialog.getByLabel("Preço manual/L (R$)").inputValue(), "");
 });
 
 test("fixture: setup accepts a chosen stop before creating the itinerary", async t => {
@@ -140,10 +163,19 @@ test("fixture: completed fuel research never overwrites a later manual edit", as
   const page = await setup(t, undefined, "app");
   await resolveFixtureRoute(page);
   await finishFixtureFuel(page, fuelFixture);
-  const price = page.getByLabel("Preço estimado por litro (R$)", {exact:true});
+  const price = page.getByLabel(/^Preço estimado por litro \(R\$\)/);
   await price.fill("8.77");
   assert.equal(await price.inputValue(), "8.77");
   assert.equal(await page.evaluate(() => Reflect.get(window, "fixture").fuelCalls.length), 1);
+});
+
+test("fixture: background price research never blocks editing the vehicle in place", async t => {
+  const page = await setup(t, undefined, "app");
+  await resolveFixtureRoute(page);
+  const model = page.locator("#customize-route").getByLabel("Marca, modelo e versão");
+  await model.fill("Veículo pesquisado manualmente", {timeout:1500});
+  assert.equal(await model.inputValue(), "Veículo pesquisado manualmente");
+  await finishFixtureFuel(page);
 });
 
 test("fixture: changing the destination hides stale route statistics before the new route resolves", async t => {
@@ -168,6 +200,90 @@ test("fixture: adding a stop after planning requests a new ordered road route an
   await page.waitForFunction(() => Reflect.get(window, "fixture").routeCalls.length === 2);
   assert.deepEqual(await page.evaluate(() => Reflect.get(window, "fixture").routeCalls[1].viaPoints.map((/** @type {{label:string}} */ point) => point.label)), ["Parada adicional"]);
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("rota-livre.manual-waypoints.v1") ?? "null")?.map((/** @type {{label:string}} */ point) => point.label) ?? []), ["Parada adicional"]);
+});
+
+test("fixture: map keeps direct arrival while selected detour changes the planned arrival", async t => {
+  const page = await setup(t, {width:390,height:844}, "app");
+  await resolveFixtureRoute(page);
+  await finishFixtureFuel(page);
+  const direct = page.getByText("Chegada sem paradas", {exact:true}).locator("..");
+  const planned = page.getByText("Com sua margem", {exact:true}).locator("..");
+  const baseText = await direct.innerText();
+  const plannedText = await planned.innerText();
+  assert.match(baseText, /direta|sem pausas/i);
+  assert.match(await page.locator("main").innerText(), /limite legal.*trecho.*OSRM|OSRM.*limite legal.*trecho/i);
+  await page.getByPlaceholder("Adicionar parada (cidade, posto, atração)…").fill("Parada adicional");
+  await page.getByRole("button", {name:"Buscar",exact:true}).click();
+  await page.getByRole("button", {name:"Parada adicional",exact:true}).click();
+  await page.waitForFunction(() => Reflect.get(window, "fixture").routeCalls.length === 2);
+  assert.deepEqual(await page.evaluate(() => Reflect.get(window, "fixture").routeCalls.map((/** @type {{viaPoints:unknown[]}} */ c) => c.viaPoints.length)), [0,1]);
+  await page.evaluate(() => Reflect.get(window, "fixture").resolveRoute({ok:true,route:{distanceMeters:300000,durationSeconds:20000,legs:[{distanceMeters:150000,durationSeconds:10000},{distanceMeters:150000,durationSeconds:10000}],geometry:[{lat:-22,lon:-44},{lat:-21.5,lon:-43.5},{lat:-21,lon:-43}]}}));
+  await page.getByText("300 km rodoviários").waitFor();
+  if (process.env.QA_MAP_SCREENSHOT) {
+    await page.getByRole("status", {name:"Processando viagem"}).waitFor({state:"hidden"});
+    await page.evaluate(() => window.scrollTo(0,0));
+    await page.screenshot({path:process.env.QA_MAP_SCREENSHOT});
+  }
+  assert.equal(await direct.innerText(), baseText);
+  assert.notEqual(await planned.innerText(), plannedText);
+  assert.match(await planned.innerText(), /desvio|pausa|margem/i);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+});
+
+test("fixture: an initially selected waypoint triggers separate direct and planned route lookups", async t => {
+  const page = await setup(t, undefined, "app", "reduce", [{label:"Parada fixture",lat:-21.5,lon:-43.5}]);
+  await page.waitForFunction(() => Reflect.get(window, "fixture").routeCalls.length === 2);
+  assert.deepEqual(await page.evaluate(() => Reflect.get(window, "fixture").routeCalls.map((/** @type {{viaPoints:unknown[]}} */ c) => c.viaPoints.length).sort()), [0,1]);
+  await page.evaluate(() => {
+    const fixture = Reflect.get(window, "fixture");
+    fixture.routeCalls.forEach((/** @type {{viaPoints:unknown[]}} */ call, /** @type {number} */ i) => fixture.routeResolvers[i]({ok:true,route:{distanceMeters:call.viaPoints.length ? 300000 : 150000,durationSeconds:call.viaPoints.length ? 20000 : 8000,legs:call.viaPoints.length ? [{distanceMeters:150000,durationSeconds:10000},{distanceMeters:150000,durationSeconds:10000}] : [{distanceMeters:150000,durationSeconds:8000}],geometry:[{lat:-22,lon:-44},{lat:-21,lon:-43}]}}));
+  });
+  await page.getByText("300 km rodoviários").waitFor();
+  assert.match(await page.getByText("Chegada sem paradas", {exact:true}).locator("..").innerText(), /2h 14min/);
+  assert.match(await page.getByText("Com sua margem", {exact:true}).locator("..").innerText(), /5h 34min/);
+});
+
+test("fixture: retrying after a direct-route failure requests the direct route again", async t => {
+  const page = await setup(t, undefined, "app", "reduce", [{label:"Parada fixture",lat:-21.5,lon:-43.5}]);
+  await page.waitForFunction(() => Reflect.get(window, "fixture").routeCalls.length === 2);
+  await page.evaluate(() => {
+    const fixture = Reflect.get(window, "fixture");
+    fixture.routeCalls.forEach((/** @type {{viaPoints:unknown[]}} */ call, /** @type {number} */ i) => fixture.routeResolvers[i](call.viaPoints.length ? {ok:true,route:{distanceMeters:300000,durationSeconds:20000,legs:[{distanceMeters:150000,durationSeconds:10000},{distanceMeters:150000,durationSeconds:10000}],geometry:[]}} : {ok:false,message:"Fixture: rota direta indisponível"}));
+  });
+  await page.getByText("300 km rodoviários").waitFor();
+  await page.getByText(/Rota direta indisponível/).waitFor();
+  await page.getByRole("button", {name:"Recalcular rota"}).click();
+  await page.waitForFunction(() => Reflect.get(window, "fixture").routeCalls.length >= 3);
+  assert.equal(await page.evaluate(() => Reflect.get(window, "fixture").routeCalls.filter((/** @type {{viaPoints:unknown[]}} */ c) => c.viaPoints.length === 0).length), 2);
+});
+
+test("fixture: PDF call site sends direct and selected timing plus navigation coordinates", async t => {
+  const page = await setup(t, undefined, "app");
+  await resolveFixtureRoute(page);
+  await finishFixtureFuel(page);
+  await page.getByRole("button", {name:"Baixar PDF"}).click();
+  const pdfData = await page.evaluate(() => Reflect.get(window, "fixture").pdfData);
+  const route = pdfData.route;
+  assert.deepEqual(route.originCoords, {lat:-22,lon:-44});
+  assert.deepEqual(route.destinationCoords, {lat:-21,lon:-43});
+  assert.equal(pdfData.timing.baseArrivalAt, route.minimumArrivalAt);
+  assert.equal(pdfData.timing.baseDrivingMinutes, 134);
+  assert.equal(pdfData.timing.selectedRouteDrivingMinutes, 134);
+  assert.equal(pdfData.timing.restMinutes, 15);
+  assert.equal(pdfData.timing.marginMinutes, 0);
+  assert.ok(pdfData.timing.daylightWaitMinutes >= 0);
+  assert.equal(Math.round((new Date(route.plannedArrivalAt).getTime() - new Date(route.departureAt).getTime()) / 60000), 149 + pdfData.timing.daylightWaitMinutes);
+});
+
+test("fixture: browser downloads the real generated PDF", async t => {
+  const page = await setup(t, undefined, "app", "reduce", [], true);
+  await resolveFixtureRoute(page);
+  await finishFixtureFuel(page);
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", {name:"Baixar PDF"}).click();
+  const download = await downloadPromise;
+  assert.match(download.suggestedFilename(), /^roteiro-.*\.pdf$/);
+  if (process.env.QA_PDF_PATH) await download.saveAs(process.env.QA_PDF_PATH);
 });
 
 test("fixture: single external-navigation menu is keyboard accessible on mobile", async t => {
@@ -381,12 +497,72 @@ test("fixture: changing the vehicle model invalidates stale fuel costs until spe
   const page = await setup(t, undefined, "app");
   await resolveFixtureRoute(page);
   await finishFixtureFuel(page);
-  const previous = await page.getByText(/Autonomia inicial:/).innerText();
+  const previous = await page.getByText(/Autonomia teórica com tanque cheio:/).innerText();
   await page.getByLabel("Marca, modelo e versão", {exact:true}).fill("Yamaha NMAX 2026");
   await page.getByText(/ano só no campo próprio/i).first().waitFor();
-  assert.notEqual(await page.getByText(/Autonomia inicial:/).count(), 1);
+  assert.equal(await page.getByText(/Autonomia teórica com tanque cheio:/).count(), 0);
   assert.ok(previous.includes("km"));
   assert.equal(await page.getByText(/NaN km\/L|NaN L/).count(), 0);
+});
+
+test("fixture: personalized vehicle controls select class, not fixed model presets", async t => {
+  const page = await setup(t, undefined, "app");
+  await resolveFixtureRoute(page);
+  await finishFixtureFuel(page);
+  const section = page.locator("#customize-route");
+  assert.equal(await section.getByRole("button", {name:"Moto",exact:true}).count(), 1);
+  assert.equal(await section.getByRole("button", {name:"Carro",exact:true}).count(), 1);
+  assert.equal(await section.getByText("Himalayan 411 · motocicleta").count(), 0);
+  const previousName = await section.getByLabel("Marca, modelo e versão").inputValue();
+  await section.getByRole("button", {name:"Moto",exact:true}).click();
+  assert.equal(await section.getByLabel("Marca, modelo e versão").inputValue(), previousName);
+  await section.getByRole("button", {name:"Carro",exact:true}).click();
+  assert.equal(await section.getByLabel("Marca, modelo e versão").inputValue(), "");
+});
+
+test("fixture: official vehicle research updates personalized fields without opening trip setup", async t => {
+  const page = await setup(t, undefined, "app");
+  await resolveFixtureRoute(page);
+  await finishFixtureFuel(page);
+  const section = page.locator("#customize-route");
+  await section.getByLabel("Marca, modelo e versão").fill("Yamaha NMAX 160 ABS");
+  await section.getByLabel("Ano do modelo").fill("2026");
+  await section.getByRole("button", {name:"Buscar dados oficiais com IA"}).click();
+  await page.waitForFunction(() => Reflect.get(window, "fixture").calls.length === 1);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  await page.evaluate(() => Reflect.get(window, "fixture").resolveSpecs({ok:true,specs:{vehicleName:"Yamaha NMAX 160 ABS",year:2026,fuelType:"gasoline",tankLiters:7.1,consumptionKmPerL:36,reserveLiters:1.7,sourceName:"Fabricante fixture",sourceUrl:"https://example.com/fixture",tankSourceUrl:"https://example.com/fixture/tank",consumptionSourceUrl:"https://example.com/fixture/consumption",reserveSourceUrl:"https://example.com/fixture/reserve",note:"Fixture sintética, não especificação real."}}));
+  await section.getByRole("link", {name:"Fonte do tanque"}).waitFor();
+  assert.equal(await section.getByLabel("Tanque (L)").inputValue(), "7.1");
+  assert.equal(await section.getByLabel("Consumo médio (km/L)").inputValue(), "36");
+  assert.equal(await section.getByLabel("Combustível utilizável (L)").inputValue(), "5.4");
+  await page.getByText(/Planeje abastecer antes de 155,5 km/).waitFor();
+  await section.getByLabel("Margem de segurança do consumo (%)").fill("0");
+  await page.getByText(/Planeje abastecer antes de 194,4 km/).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("rota-livre.safety-margin-percent.v1")), "0");
+});
+
+test("fixture: failed personalized research keeps editable fields and a local error", async t => {
+  const page = await setup(t, undefined, "app");
+  await resolveFixtureRoute(page);
+  await finishFixtureFuel(page);
+  const section = page.locator("#customize-route");
+  await section.getByRole("button", {name:"Buscar dados oficiais com IA"}).click();
+  await page.waitForFunction(() => Reflect.get(window, "fixture").calls.length === 1);
+  await page.evaluate(() => Reflect.get(window, "fixture").resolveSpecs({ok:false,message:"Não encontramos dados oficiais para essa versão."}));
+  await section.getByText("Não encontramos dados oficiais", {exact:false}).waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.equal(await section.getByLabel("Marca, modelo e versão").inputValue(), await page.evaluate(() => Reflect.get(window, "fixture").calls[0].vehicleName));
+});
+
+test("fixture: changing fuel type invalidates consumption instead of reusing gasoline figures", async t => {
+  const page = await setup(t, undefined, "app");
+  await resolveFixtureRoute(page);
+  await finishFixtureFuel(page);
+  const section = page.locator("#customize-route");
+  await section.locator("select").first().selectOption("ethanol");
+  assert.equal(await section.getByLabel("Consumo médio (km/L)").inputValue(), "");
+  assert.equal(await section.getByLabel("Preço estimado por litro (R$)").inputValue(), "");
+  assert.equal(await page.getByText(/Autonomia teórica com tanque cheio:/).count(), 0);
 });
 
 test("fixture: browser location resolves real label and preserves GPS coordinates without persistence", async t => {

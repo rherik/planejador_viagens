@@ -19,7 +19,7 @@
     "preview:stop": "node scripts/preview.mjs stop",
     "typecheck": "tsc --noEmit",
     "check:auth": "node scripts/check-auth-invariant.mjs",
-    "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts src/lib/route-costs.test.ts src/lib/route-tolls.test.ts src/lib/trip-planning.test.ts src/lib/route-service.server.test.ts src/lib/vehicle-fuel-ai.test.ts src/lib/vehicle-fuel-research.test.ts src/lib/itinerary-ai-core.test.ts src/lib/itinerary-pdf.test.ts src/lib/manual-waypoints.test.ts src/lib/vehicle-identity.test.ts src/lib/route-weather.test.ts",
+    "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts src/lib/route-costs.test.ts src/lib/route-tolls.test.ts src/lib/trip-planning.test.ts src/lib/route-service.server.test.ts src/lib/vehicle-fuel-ai.test.ts src/lib/vehicle-fuel-research.test.ts src/data/vehicle-catalog.test.ts src/lib/itinerary-ai-core.test.ts src/lib/itinerary-pdf.test.ts src/lib/manual-waypoints.test.ts src/lib/vehicle-identity.test.ts src/lib/vehicle-specs-application.test.ts src/lib/route-weather.test.ts",
     "lint": "eslint .",
     "format": "prettier --write ."
   },

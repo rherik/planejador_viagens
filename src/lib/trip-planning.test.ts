@@ -13,41 +13,35 @@ const car = {
   fuelPricePerL: 6.4,
 };
 
-test("minimum arrival includes a rest break and a longer plan never shortens it", () => {
+test("direct arrival uses router duration without stops, detours, margin or daylight wait", () => {
   const departureAt = new Date(2026, 11, 14, 15, 0);
-  const minimum = estimateTripTiming({
-    distanceKm: 240,
-    averageSpeedKmH: 80,
+  const estimate = estimateTripTiming({
+    directDurationSeconds: 10_800,
+    plannedDurationSeconds: 14_400,
     departureAt,
-    daylightOnly: false,
+    daylightOnly: true,
+    extraMinutes: 30,
   });
-  const extended = estimateTripTiming({
-    distanceKm: 240,
-    averageSpeedKmH: 80,
-    departureAt,
-    daylightOnly: false,
-    extraMinutes: 120,
-  });
-
-  assert.equal(minimum.drivingMinutes, 180);
-  assert.equal(minimum.restStops, 1);
-  assert.equal(minimum.minimumTravelMinutes, 195);
-  assert.equal(minimum.minimumArrivalAt.getHours(), 18);
-  assert.equal(minimum.minimumArrivalAt.getMinutes(), 15);
-  assert.equal(extended.plannedArrivalAt.getTime() - minimum.minimumArrivalAt.getTime(), 120 * 60_000);
+  assert.equal(estimate.minimumTravelMinutes, 180);
+  assert.equal(estimate.minimumArrivalAt.getTime(), departureAt.getTime() + 180 * 60_000);
+  assert.equal(estimate.drivingMinutes, 240);
+  assert.equal(estimate.restStops, 1);
+  assert.equal(estimate.restMinutes, 15);
+  assert.equal(estimate.plannedTravelMinutes, 285);
+  assert.equal(estimate.plannedArrivalAt.getDate(), 15);
+  assert.equal(estimate.plannedArrivalAt.getHours(), 7);
+  assert.equal(estimate.plannedArrivalAt.getMinutes(), 45);
+  assert.equal(estimate.daylightWaitingMinutes, 720);
 });
 
-test("daylight-only arrival pauses overnight and resumes at the daylight window", () => {
-  const estimate = estimateTripTiming({
-    distanceKm: 240,
-    averageSpeedKmH: 80,
-    departureAt: new Date(2026, 11, 14, 15, 0),
-    daylightOnly: true,
-  });
-
-  assert.equal(estimate.minimumArrivalAt.getDate(), 15);
-  assert.equal(estimate.minimumArrivalAt.getHours(), 6);
-  assert.equal(estimate.minimumArrivalAt.getMinutes(), 15);
+test("changing only the chosen route cannot change direct arrival", () => {
+  const departureAt = new Date(2026, 11, 14, 8, 0);
+  const direct = { directDurationSeconds: 7_200, departureAt, daylightOnly: false };
+  const withoutStops = estimateTripTiming({ ...direct, plannedDurationSeconds: 7_200 });
+  const viaStop = estimateTripTiming({ ...direct, plannedDurationSeconds: 18_000, extraMinutes: 60 });
+  assert.equal(withoutStops.minimumArrivalAt.getTime(), viaStop.minimumArrivalAt.getTime());
+  assert.equal(withoutStops.minimumTravelMinutes, viaStop.minimumTravelMinutes);
+  assert.ok(viaStop.plannedArrivalAt.getTime() > withoutStops.plannedArrivalAt.getTime());
 });
 
 test("recommendations rank actual route duration and mark trips that need an overnight", () => {

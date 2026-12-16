@@ -29,7 +29,7 @@ function MapCanvas({
       const L = (await import("leaflet")).default;
       await import("leaflet/dist/leaflet.css");
       if (disposed || !host.current || mapRef.current) return;
-      const map = L.map(host.current, { scrollWheelZoom: false, zoomControl: false });
+      const map = L.map(host.current, { scrollWheelZoom: true, zoomControl: false });
       L.control.zoom({ position: "bottomright" }).addTo(map);
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         attribution: "&copy; OpenStreetMap contributors",

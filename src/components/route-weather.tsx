@@ -28,6 +28,7 @@ export type WeatherPanelProps = {
   durationMinutes: number | null;
   enabled: boolean;
   onBusyChange?: (busy: boolean) => void;
+  onWeatherData?: (points: WeatherAtPoint[]) => void;
   /** Ordered road geometry returned by the route service, not a straight-line approximation. */
   geometry?: WeatherCoordinate[] | null;
 };
@@ -64,6 +65,7 @@ export function WeatherPanel({
   enabled,
   geometry,
   onBusyChange,
+  onWeatherData,
 }: WeatherPanelProps) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<LookupState | null>(null);
@@ -150,6 +152,12 @@ export function WeatherPanel({
       onBusyChange?.(false);
     };
   }, [loading, onBusyChange]);
+
+  useEffect(() => {
+    if (current?.points && current.points.length > 0) {
+      onWeatherData?.(current.points);
+    }
+  }, [current, onWeatherData]);
   return (
     <section
       aria-labelledby="route-weather-heading"

@@ -40,12 +40,16 @@ export type DestinationRecommendation = DestinationCandidate & {
 };
 
 export type TripTimingEstimate = {
+  /** Direct origin→destination router duration, without stops or daylight restriction. */
+  minimumTravelMinutes: number;
+  minimumArrivalAt: Date;
+  /** Chosen route (including detours) plus planning allowances. */
   drivingMinutes: number;
   restStops: number;
   restMinutes: number;
-  minimumTravelMinutes: number;
+  marginMinutes: number;
+  daylightWaitingMinutes: number;
   plannedTravelMinutes: number;
-  minimumArrivalAt: Date;
   plannedArrivalAt: Date;
 };
 
@@ -143,27 +147,25 @@ function addTravelTime(
 }
 
 export function estimateTripTiming({
-  distanceKm,
-  averageSpeedKmH,
+  directDurationSeconds,
+  plannedDurationSeconds,
   departureAt,
   daylightOnly,
   extraMinutes = 0,
   daylightStartHour = 6,
   daylightEndHour = 18,
 }: {
-  distanceKm: number;
-  averageSpeedKmH: number;
+  directDurationSeconds: number;
+  plannedDurationSeconds: number;
   departureAt: Date;
   daylightOnly: boolean;
   extraMinutes?: number;
   daylightStartHour?: number;
   daylightEndHour?: number;
 }): TripTimingEstimate {
-  if (!Number.isFinite(distanceKm) || distanceKm <= 0) {
-    throw new RangeError("distance must be a positive finite number");
-  }
-  if (!Number.isFinite(averageSpeedKmH) || averageSpeedKmH <= 0) {
-    throw new RangeError("average speed must be a positive finite number");
+  if (!Number.isFinite(directDurationSeconds) || directDurationSeconds <= 0 ||
+      !Number.isFinite(plannedDurationSeconds) || plannedDurationSeconds <= 0) {
+    throw new RangeError("router durations must be positive finite numbers");
   }
   if (!(departureAt instanceof Date) || Number.isNaN(departureAt.getTime())) {
     throw new RangeError("departure time must be a valid date");
@@ -172,31 +174,25 @@ export function estimateTripTiming({
     throw new RangeError("extra duration must be a non-negative finite number");
   }
 
-  const drivingMinutes = Math.ceil((distanceKm / averageSpeedKmH) * 60);
+  const minimumTravelMinutes = Math.ceil(directDurationSeconds / 60);
+  const drivingMinutes = Math.ceil(plannedDurationSeconds / 60);
   const restStops = Math.max(0, Math.ceil(drivingMinutes / 120) - 1);
   const restMinutes = restStops * 15;
-  const minimumTravelMinutes = drivingMinutes + restMinutes;
-  const plannedTravelMinutes = minimumTravelMinutes + Math.ceil(extraMinutes);
+  const marginMinutes = Math.ceil(extraMinutes);
+  const plannedTravelMinutes = drivingMinutes + restMinutes + marginMinutes;
+  const plannedArrivalAt = addTravelTime(
+    departureAt, plannedTravelMinutes, daylightOnly, daylightStartHour, daylightEndHour,
+  );
   return {
+    minimumTravelMinutes,
+    minimumArrivalAt: addTravelTime(departureAt, minimumTravelMinutes, false, daylightStartHour, daylightEndHour),
     drivingMinutes,
     restStops,
     restMinutes,
-    minimumTravelMinutes,
+    marginMinutes,
     plannedTravelMinutes,
-    minimumArrivalAt: addTravelTime(
-      departureAt,
-      minimumTravelMinutes,
-      daylightOnly,
-      daylightStartHour,
-      daylightEndHour,
-    ),
-    plannedArrivalAt: addTravelTime(
-      departureAt,
-      plannedTravelMinutes,
-      daylightOnly,
-      daylightStartHour,
-      daylightEndHour,
-    ),
+    daylightWaitingMinutes: Math.round((plannedArrivalAt.getTime() - departureAt.getTime()) / 60_000) - plannedTravelMinutes,
+    plannedArrivalAt,
   };
 }
 

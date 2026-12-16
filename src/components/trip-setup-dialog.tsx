@@ -9,6 +9,7 @@ import type { VehicleSpecsLookup } from "@/lib/vehicle-fuel-ai";
 import type { GeoPlace, TripPreferences } from "@/lib/trip-planning";
 import type { VehicleProfile } from "@/lib/route-costs";
 import { vehicleIdentityError, withVehicleIdentity } from "@/lib/vehicle-identity";
+import { applyResearchedVehicleSpecs } from "@/lib/vehicle-specs-application";
 
 const fieldClass =
   "mt-1 min-h-11 w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-primary";
@@ -153,15 +154,7 @@ export function TripSetupDialog({
       if (specs.fuelType !== vehicle.fuelType || specs.year !== vehicleYear) {
         throw new Error("A fonte não corresponde ao ano e combustível escolhidos. Mantivemos seus dados manuais.");
       }
-      setVehicle((current) => ({
-        ...current,
-        vehicleYear,
-        ...(specs.tankLiters !== null ? {
-          tankLiters: specs.tankLiters,
-          usableLiters: Number.isFinite(current.usableLiters) ? Math.min(current.usableLiters, specs.tankLiters) : Number.NaN,
-        } : {}),
-        ...(specs.consumptionKmPerL !== null ? { consumptionKmPerL: specs.consumptionKmPerL } : {}),
-      }));
+      setVehicle((current) => applyResearchedVehicleSpecs({ ...current, vehicleYear }, specs));
       setVehicleLookupSource(specs);
     } catch (error) {
       if (requestId === vehicleRequestId.current) setVehicleLookupError(error instanceof Error ? error.message : "Não encontramos especificações oficiais para esse veículo.");
@@ -245,13 +238,10 @@ export function TripSetupDialog({
       vehicle.consumptionKmPerL <= 0 ||
       !Number.isFinite(vehicle.tankLiters) ||
       vehicle.tankLiters <= 0 ||
-      !Number.isFinite(vehicle.usableLiters) ||
-      vehicle.usableLiters <= 0 ||
-      vehicle.usableLiters > vehicle.tankLiters ||
       !Number.isFinite(vehicle.fuelPricePerL) ||
       vehicle.fuelPricePerL <= 0
     ) {
-      setFormError("Confira consumo, tanque, combustível utilizável e preço por litro.");
+      setFormError("Confira consumo, tanque e preço por litro.");
       return;
     }
     onSubmit({
@@ -424,6 +414,7 @@ export function TripSetupDialog({
                   <p>Dados encontrados: {vehicleLookupSource.note} <a className="underline" href={vehicleLookupSource.sourceUrl} target="_blank" rel="noreferrer">Fonte: {vehicleLookupSource.sourceName}</a></p>
                   {vehicleLookupSource.tankLiters === null ? <p className="text-caution">Tanque oficial não encontrado; mantivemos o valor manual.</p> : vehicleLookupSource.tankSourceUrl ? <a className="block underline" href={vehicleLookupSource.tankSourceUrl} target="_blank" rel="noreferrer">Fonte do tanque</a> : null}
                   {vehicleLookupSource.consumptionKmPerL === null ? <p className="text-caution">Consumo oficial não encontrado; mantivemos o valor manual. Nenhum consumo foi estimado como oficial.</p> : vehicleLookupSource.consumptionSourceUrl ? <a className="block underline" href={vehicleLookupSource.consumptionSourceUrl} target="_blank" rel="noreferrer">Fonte do consumo</a> : null}
+                  {vehicleLookupSource.reserveSourceUrl ? <a className="block underline" href={vehicleLookupSource.reserveSourceUrl} target="_blank" rel="noreferrer">Fonte da reserva</a> : <p className="text-caution">Reserva não verificada para este modelo/ano. Informe o combustível utilizável antes da reserva manualmente.</p>}
                 </div>
               ) : null}
               {vehicleLookupError ? <p>{vehicleLookupError}</p> : null}
@@ -433,12 +424,17 @@ export function TripSetupDialog({
                 <select
                   className={fieldClass}
                   value={vehicle.fuelType}
-                  onChange={(event) =>
-                    setVehicle({
-                      ...vehicle,
-                      fuelType: event.currentTarget.value as VehicleProfile["fuelType"],
-                    })
-                  }
+                  onChange={(event) => {
+                    const fuelType = event.currentTarget.value as VehicleProfile["fuelType"];
+                    setVehicle((current) => ({
+                      ...current,
+                      fuelType,
+                      consumptionKmPerL: Number.NaN,
+                      tankLiters: Number.NaN,
+                      usableLiters: Number.NaN,
+                      fuelPricePerL: Number.NaN,
+                    }));
+                  }}
                 >
                   <option value="gasoline">Gasolina</option>
                   <option value="ethanol">Etanol</option>
@@ -447,19 +443,19 @@ export function TripSetupDialog({
               </label>
               <div className="grid grid-cols-2 gap-3">
                 <label className={labelClass}>
-                  Consumo (km/L)
+                  Consumo (km/L) <span className="text-red-500">*</span>
                   <input className={fieldClass} type="number" min="0.1" max="100" step="0.1" value={Number.isFinite(vehicle.consumptionKmPerL) ? vehicle.consumptionKmPerL : ""} onChange={(event) => setVehicle({ ...vehicle, consumptionKmPerL: Number(event.currentTarget.value) })} />
                 </label>
                 <label className={labelClass}>
-                  Preço manual/L (R$)
-                  <input className={fieldClass} type="number" min="0.01" max="1000" step="0.01" value={vehicle.fuelPricePerL} onChange={(event) => setVehicle({ ...vehicle, fuelPricePerL: Number(event.currentTarget.value) })} />
+                  Preço manual/L (R$) <span className="text-red-500">*</span>
+                  <input className={fieldClass} type="number" min="0.01" max="1000" step="0.01" value={Number.isFinite(vehicle.fuelPricePerL) ? vehicle.fuelPricePerL : ""} onChange={(event) => setVehicle({ ...vehicle, fuelPricePerL: event.currentTarget.value === "" ? Number.NaN : Number(event.currentTarget.value) })} />
                 </label>
                 <label className={labelClass}>
-                  Tanque (L)
+                  Tanque (L) <span className="text-red-500">*</span>
                   <input className={fieldClass} type="number" min="1" max="500" step="0.1" value={Number.isFinite(vehicle.tankLiters) ? vehicle.tankLiters : ""} onChange={(event) => setVehicle({ ...vehicle, tankLiters: Number(event.currentTarget.value) })} />
                 </label>
                 <label className={labelClass}>
-                  Combustível utilizável (L)
+                  Combustível utilizável (L) <span className="text-muted">(opcional)</span>
                   <input className={fieldClass} type="number" min="0.1" max={Number.isFinite(vehicle.tankLiters) ? vehicle.tankLiters : undefined} step="0.1" value={Number.isFinite(vehicle.usableLiters) ? vehicle.usableLiters : ""} onChange={(event) => setVehicle({ ...vehicle, usableLiters: Number(event.currentTarget.value) })} />
                 </label>
               </div>

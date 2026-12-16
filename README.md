@@ -8,10 +8,10 @@ Planejador pessoal de viagens rodoviárias para quem viaja de carro ou motocicle
 - Atualiza a localização durante o uso quando a pessoa autorizou o acompanhamento. Coordenadas de GPS não são gravadas nas preferências persistidas.
 - Recomenda destinos brasileiros a partir da origem disponível, considerando distância/tempo rodoviário estimados, veículo e preferência de viagem diurna. Após configurar a viagem, as recomendações ficam recolhidas no fim da página para priorizar as estatísticas da rota.
 - Mostra previsão meteorológica horária na saída e em até cinco pontos do percurso, quando a data cabe na janela de 16 dias, com indicação de fonte e possibilidade de tentar novamente; não inventa previsão fora da janela.
-- Oferece mapa em tela cheia com saída por Escape e tela de processamento que bloqueia interações durante consultas em andamento.
+- Oferece mapa em tela cheia com saída por Escape, controles de zoom e zoom pela roda do mouse. O título no cabeçalho leva à home.
 - Calcula percurso e geometria de rota via OSRM; exibe distância, estimativa mínima de chegada, margem planejada, pausas e janela diurna aproximada (06h–18h).
-- Ajusta classe, modelo/ano e parâmetros do veículo: combustível, consumo, tanque, combustível utilizável e preço por litro. O assistente pode pesquisar com IA dados oficiais de consumo e tanque, exibindo a fonte para conferência.
-- Estima combustível e paradas para abastecimento; soma hospedagem somente quando o usuário informa um custo.
+- Ajusta classe (Moto/Carro), modelo/ano e parâmetros do veículo: combustível, consumo, capacidade total do tanque, volume utilizável antes da reserva e preço por litro. Pesquisa por IA na própria seção de personalização, com indicação das fontes propostas para conferência; dados sem fonte compatível continuam manuais.
+- Separa consumo/custo total da viagem de litros mínimos a comprar na estrada. Calcula autonomia até a reserva e um limite de planejamento com margem editável (20% por padrão); não apresenta o limite como um posto verificado.
 - Exibe pedágios individualizados e soma as tarifas cadastradas apenas no corredor Rio de Janeiro–Brasília pela BR-040, sem apresentar tarifa desconhecida como R$ 0.
 - Usa IA Groq no servidor para buscar especificações veiculares e referências de preços de postos no corredor escolhido, além de organizar paradas e sugerir itens. Distâncias, custos e estimativas continuam calculados pelo aplicativo; os dados encontrados pela web são referências sujeitas a conferência.
 - Permite criar paradas adicionais antes do cálculo ou após a rota aparecer, mantê-las/removê-las, marcar checklist e baixar um resumo em PDF. As paradas escolhidas são guardadas localmente sem salvar coordenadas do GPS do dispositivo.
@@ -92,13 +92,15 @@ A etapa de migração não exige banco de dados para o planejador atual: sem `DA
 
 ## Como os custos são calculados
 
-1. Combustível: distância rodoviária ÷ consumo (km/L) × preço por litro. O preço pode ser preenchido automaticamente pela média calculada de postos da pesquisa web; sem resultado válido, usa o valor manual/de referência identificado.
-2. Abastecimentos: estimados pela capacidade do tanque e pelo volume utilizável configurados.
-3. Pedágio: soma das praças cadastradas para a BR-040 Rio–Brasília e a classe de veículo; motocicletas são tratadas conforme a isenção cadastrada nas fontes.
-4. Hospedagem: entra na soma somente quando o usuário informar um valor.
-5. Total: soma os valores conhecidos. Tarifas fora da cobertura não são convertidas em zero nem incluídas como se fossem gratuitas.
+1. Combustível consumido na viagem: distância rodoviária ÷ consumo informado para o modelo/ano (km/L). Custo estimado: esse consumo × preço por litro. O preço pode vir da média de postos com preço publicado, data e fonte; se não houver resultado válido, mantém o valor manual ou a referência de simulação explicitamente indicada. Não é preço em tempo real.
+2. Autonomia antes da reserva: volume utilizável informado ou encontrado para aquele modelo/ano × consumo. Reserva = tanque total − volume utilizável; não há reserva fixa por marca ou classe. Sem valor de reserva verificável, confirme o volume utilizável manualmente. Autonomia de planejamento: autonomia antes da reserva × (1 − margem de segurança/100); padrão 20%, ajustável entre 0% e 50%.
+3. Paradas planejadas: com saída de tanque cheio e reabastecendo até encher antes de cada marco, o cálculo estima quantas paradas cabem na distância e na autonomia de planejamento. O marco é um limite de distância, NÃO a localização de um posto. Verifique previamente postos abertos e acessíveis no trajeto; não dependa da reserva.
+4. Mínimo de litros a comprar no percurso para chegar ainda com a reserva: máximo entre zero e (consumo da viagem + reserva − tanque inicial cheio). A compra real varia com os volumes e locais abastecidos, e não representa o custo total do combustível consumido.
+5. Pedágio: soma das praças cadastradas para a BR-040 Rio–Brasília e a classe de veículo; motocicletas são tratadas conforme a isenção cadastrada nas fontes.
+6. Hospedagem: entra na soma somente quando o usuário informar um valor.
+7. Total: soma os valores conhecidos. Tarifas fora da cobertura não são convertidas em zero nem incluídas como se fossem gratuitas.
 
-Os parâmetros iniciais de veículo são editáveis; o Honda Civic é identificado na interface como simulação. Confira valores e condições antes de viajar.
+O catálogo local de especificações oficiais começa vazio: apenas entradas com versão, ano, combustível e URL de origem específica por valor podem ser adicionadas. Os perfis iniciais são simulações editáveis, não fichas oficiais. A pesquisa por IA tenta obter valores atribuídos a fontes permitidas, mas uma URL plausível não prova o conteúdo: confira o manual e o consumo para a versão exata antes de viajar.
 
 ## IA e privacidade
 
