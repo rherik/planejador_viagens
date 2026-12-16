@@ -8,6 +8,7 @@ import { findVehicleSpecs } from "@/lib/vehicle-fuel-lookup";
 import type { VehicleSpecsLookup } from "@/lib/vehicle-fuel-ai";
 import type { GeoPlace, TripPreferences } from "@/lib/trip-planning";
 import type { VehicleProfile } from "@/lib/route-costs";
+import { vehicleIdentityError, withVehicleIdentity } from "@/lib/vehicle-identity";
 
 const fieldClass =
   "mt-1 min-h-11 w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-primary";
@@ -24,20 +25,24 @@ function localDateTimeAfterOneHour() {
 export function TripSetupDialog({
   open,
   initial,
+  initialWaypoints = [],
   deviceLocation,
   locationMessage,
   onRequestDeviceLocation,
   onSearchPlaces,
   onSubmit,
+  onBusyChange,
   onOpenChange,
 }: {
   open: boolean;
   initial: TripPreferences | null;
+  initialWaypoints?: GeoPlace[];
   deviceLocation: GeoPlace | null;
   locationMessage: string | null;
   onRequestDeviceLocation: () => Promise<GeoPlace | null>;
   onSearchPlaces: (query: string) => Promise<GeoPlace[]>;
-  onSubmit: (preferences: TripPreferences) => void;
+  onSubmit: (preferences: TripPreferences, waypoints: GeoPlace[]) => void;
+  onBusyChange?: (busy: boolean) => void;
   onOpenChange: (open: boolean) => void;
 }) {
   const [originMode, setOriginMode] = useState<"device" | "manual">(initial?.originMode ?? "manual");
@@ -45,10 +50,13 @@ export function TripSetupDialog({
   const [destination, setDestination] = useState<GeoPlace | null>(initial?.destination ?? null);
   const [originQuery, setOriginQuery] = useState(initial?.origin?.label ?? "");
   const [destinationQuery, setDestinationQuery] = useState(initial?.destination?.label ?? "");
-  const [searchTarget, setSearchTarget] = useState<"origin" | "destination" | null>(null);
+  const [searchTarget, setSearchTarget] = useState<"origin" | "destination" | "waypoint" | null>(null);
+  const [waypointQuery, setWaypointQuery] = useState("");
+  const [waypoints, setWaypoints] = useState<GeoPlace[]>(initialWaypoints);
   const [searchResults, setSearchResults] = useState<GeoPlace[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  const [locationLoading, setLocationLoading] = useState(false);
   const [vehicleClass, setVehicleClass] = useState<"car" | "motorcycle">(
     initial?.vehicle.vehicleClass ?? "motorcycle",
   );
@@ -56,6 +64,7 @@ export function TripSetupDialog({
     initial?.vehicle ?? VEHICLE_PRESETS["himalayan-411"],
   );
   const [vehicleYear, setVehicleYear] = useState(initial?.vehicle.vehicleYear ?? 2022);
+  const [manufactureYearText, setManufactureYearText] = useState(initial?.vehicle.manufactureYear?.toString() ?? "");
   const [vehicleLookupLoading, setVehicleLookupLoading] = useState(false);
   const [vehicleLookupError, setVehicleLookupError] = useState<string | null>(null);
   const [vehicleLookupSource, setVehicleLookupSource] = useState<VehicleSpecsLookup | null>(null);
@@ -69,6 +78,7 @@ export function TripSetupDialog({
   const reducedMotion = useReducedMotion();
   const returnFocus = useRef<HTMLElement | null>(null);
   const wasOpen = useRef(false);
+  useEffect(() => { onBusyChange?.(open && (searching || vehicleLookupLoading || locationLoading)); }, [onBusyChange, open, searching, vehicleLookupLoading, locationLoading]);
   useEffect(() => {
     const justOpened = open && !wasOpen.current;
     wasOpen.current = open;
@@ -81,6 +91,9 @@ export function TripSetupDialog({
     setVehicle(initial?.vehicle ?? VEHICLE_PRESETS["himalayan-411"]);
     setVehicleClass(initial?.vehicle.vehicleClass ?? "motorcycle");
     setVehicleYear(initial?.vehicle.vehicleYear ?? 2022);
+    setManufactureYearText(initial?.vehicle.manufactureYear?.toString() ?? "");
+    setWaypoints(initialWaypoints);
+    setWaypointQuery("");
     setDepartureAt(initial?.departureAt ?? localDateTimeAfterOneHour());
     setDaylightOnly(initial?.daylightOnly ?? true);
     setExtraMinutes(initial?.extraMinutes ?? 0);
@@ -88,7 +101,7 @@ export function TripSetupDialog({
     setFormError(null);
     setSearchResults([]);
     setSearchError(null);
-  }, [open, initial, deviceLocation]);
+  }, [open, initial, deviceLocation, initialWaypoints]);
 
   useEffect(() => {
     if (originMode !== "device" || !deviceLocation) return;
@@ -101,6 +114,7 @@ export function TripSetupDialog({
     setVehicle(nextVehicle);
     setVehicleClass(nextVehicle.vehicleClass);
     setVehicleYear(nextVehicle.vehicleYear ?? 2022);
+    setManufactureYearText(nextVehicle.manufactureYear?.toString() ?? "");
     setVehicleLookupError(null);
     setVehicleLookupSource(null);
   };
@@ -116,8 +130,15 @@ export function TripSetupDialog({
   }, [open, vehicle.name, vehicleYear, vehicleClass, vehicle.fuelType]);
 
   const validYear = Number.isFinite(vehicleYear) && Number.isInteger(vehicleYear) && vehicleYear >= 1950 && vehicleYear <= 2035;
+  const manufactureYear = manufactureYearText.trim() === "" ? undefined : Number(manufactureYearText);
+  const identityError = vehicleIdentityError(vehicle.name, vehicleYear, manufactureYear);
+  const updateIdentity = (name: string, year: number) => {
+    setVehicle((current) => withVehicleIdentity({ ...current, vehicleYear }, { name, vehicleYear: year }));
+    setVehicleYear(year);
+    setVehicleLookupSource(null);
+  };
   const lookupSpecs = async () => {
-    if (!open || !validYear || vehicle.name.trim().length < 2) return;
+    if (!open || identityError) return;
     const requestId = ++vehicleRequestId.current;
     setVehicleLookupLoading(true);
     setVehicleLookupError(null);
@@ -137,7 +158,7 @@ export function TripSetupDialog({
         vehicleYear,
         ...(specs.tankLiters !== null ? {
           tankLiters: specs.tankLiters,
-          usableLiters: Math.min(current.usableLiters, specs.tankLiters),
+          usableLiters: Number.isFinite(current.usableLiters) ? Math.min(current.usableLiters, specs.tankLiters) : Number.NaN,
         } : {}),
         ...(specs.consumptionKmPerL !== null ? { consumptionKmPerL: specs.consumptionKmPerL } : {}),
       }));
@@ -149,8 +170,8 @@ export function TripSetupDialog({
     }
   };
 
-  const search = async (target: "origin" | "destination") => {
-    const query = target === "origin" ? originQuery : destinationQuery;
+  const search = async (target: "origin" | "destination" | "waypoint") => {
+    const query = target === "origin" ? originQuery : target === "destination" ? destinationQuery : waypointQuery;
     setSearching(true);
     setSearchTarget(target);
     setSearchError(null);
@@ -175,6 +196,9 @@ export function TripSetupDialog({
     } else if (searchTarget === "destination") {
       setDestination(place);
       setDestinationQuery(place.label);
+    } else if (searchTarget === "waypoint") {
+      setWaypoints((current) => current.length >= 8 || current.some((item) => item.lat === place.lat && item.lon === place.lon) ? current : [...current, place]);
+      setWaypointQuery("");
     }
     setSearchTarget(null);
     setSearchResults([]);
@@ -183,12 +207,19 @@ export function TripSetupDialog({
 
   const useDeviceLocation = async () => {
     setFormError(null);
-    const place = await onRequestDeviceLocation();
-    if (!place) return;
-    setOrigin(place);
-    setOriginQuery(place.label);
-    setOriginMode("device");
-    setAutoUpdateLocation(true);
+    setLocationLoading(true);
+    try {
+      const place = await onRequestDeviceLocation();
+      if (!place) return;
+      setOrigin(place);
+      setOriginQuery(place.label);
+      setOriginMode("device");
+      setAutoUpdateLocation(true);
+    } catch {
+      setFormError("Não foi possível acessar a localização. Pesquise a origem manualmente.");
+    } finally {
+      setLocationLoading(false);
+    }
   };
 
   const save = () => {
@@ -205,8 +236,8 @@ export function TripSetupDialog({
       setFormError("Informe data e horário de saída válidos.");
       return;
     }
-    if (!validYear) {
-      setFormError("Informe um ano inteiro entre 1950 e 2035.");
+    if (identityError) {
+      setFormError(identityError);
       return;
     }
     if (
@@ -228,12 +259,12 @@ export function TripSetupDialog({
       originMode,
       origin,
       destination,
-      vehicle: { ...vehicle, vehicleYear, vehicleClass },
+      vehicle: { ...vehicle, vehicleYear, manufactureYear, vehicleClass },
       departureAt,
       daylightOnly,
       extraMinutes,
       autoUpdateLocation: originMode === "device" && autoUpdateLocation,
-    });
+    }, waypoints);
   };
 
   return (
@@ -320,6 +351,13 @@ export function TripSetupDialog({
                 />
               </div>
 
+              <div className="rounded-xl border border-line bg-bg p-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted">Paradas personalizadas (até 8)</p>
+                <p className="mt-1 text-xs text-muted">Escolha localidades antes de calcular. Elas também podem ser adicionadas ou removidas depois, na seção Paradas no percurso.</p>
+                <SearchField label="Busque uma parada no percurso" value={waypointQuery} onChange={setWaypointQuery} onSearch={() => void search("waypoint")} loading={searching && searchTarget === "waypoint"} />
+                {waypoints.length ? <ol className="mt-3 space-y-2">{waypoints.map((place, index) => <li key={`${place.lat}-${place.lon}`} className="flex items-center justify-between gap-2 text-sm"><span className="min-w-0 break-words">{index + 1}. {place.label}</span><button type="button" className="min-h-11 shrink-0 rounded-full border border-line px-3 text-xs" aria-label={`Remover parada ${place.label}`} onClick={() => setWaypoints((current) => current.filter((_, position) => position !== index))}>Remover</button></li>)}</ol> : null}
+                {waypoints.length >= 8 ? <p className="text-xs text-caution">Limite de oito paradas. Remova uma antes de adicionar outra.</p> : null}
+              </div>
               {searchError ? <p className="text-sm text-caution" role="alert">{searchError}</p> : null}
               {searchResults.length ? (
                 <ul className="space-y-2" aria-label="Resultados da busca">
@@ -360,14 +398,23 @@ export function TripSetupDialog({
                 </button>
               </div>
               <label className={labelClass}>
-                Nome do veículo / versão
-                <input className={fieldClass} value={vehicle.name} maxLength={80} onChange={(event) => { setVehicle({ ...vehicle, name: event.currentTarget.value }); setVehicleLookupSource(null); }} />
+                Marca, modelo e versão
+                <input className={fieldClass} value={vehicle.name} maxLength={80} placeholder="Ex.: Yamaha NMAX 160 ABS" onChange={(event) => updateIdentity(event.currentTarget.value, vehicleYear)} />
+                <span className="mt-1 block text-xs text-muted">Informe o nome comercial completo, sem ano. A versão/motor ajuda a identificar tanque e consumo corretos.</span>
               </label>
-              <label className={labelClass}>
-                Ano de fabricação/modelo
-                <input className={fieldClass} type="number" min="1950" max="2035" step="1" value={Number.isFinite(vehicleYear) ? vehicleYear : ""} aria-invalid={!validYear} onChange={(event) => { setVehicleYear(event.currentTarget.valueAsNumber); setVehicleLookupSource(null); }} />
-              </label>
-              <button type="button" onClick={() => void lookupSpecs()} disabled={vehicleLookupLoading || vehicle.name.trim().length < 2 || !validYear} className="min-h-11 rounded-full border border-primary px-4 text-sm text-primary disabled:opacity-50">
+              <div className="grid grid-cols-2 gap-3">
+                <label className={labelClass}>
+                  Ano do modelo
+                  <input className={fieldClass} type="number" min="1950" max="2035" step="1" placeholder="Ex.: 2026" value={Number.isFinite(vehicleYear) ? vehicleYear : ""} aria-invalid={!validYear} onChange={(event) => updateIdentity(vehicle.name, event.currentTarget.valueAsNumber)} />
+                </label>
+                <label className={labelClass}>
+                  Ano de fabricação (opcional)
+                  <input className={fieldClass} type="number" min="1950" max="2035" step="1" placeholder="Ex.: 2025" value={manufactureYearText} onChange={(event) => setManufactureYearText(event.currentTarget.value)} />
+                </label>
+              </div>
+              <p className="text-xs text-muted">A busca oficial usa o ano do modelo; fabricação é somente uma referência para conferência.</p>
+              {identityError ? <p className="text-sm text-caution" role="alert">{identityError}</p> : null}
+              <button type="button" onClick={() => void lookupSpecs()} disabled={vehicleLookupLoading || !!identityError} className="min-h-11 rounded-full border border-primary px-4 text-sm text-primary disabled:opacity-50">
                 {vehicleLookupLoading ? "Pesquisando fontes oficiais…" : vehicleLookupError ? "Tentar novamente — dados oficiais" : "Buscar dados oficiais com IA"}
               </button>
               <ResearchFeedback state={vehicleLookupLoading ? "loading" : vehicleLookupError ? "error" : vehicleLookupSource ? "success" : null}>
@@ -401,7 +448,7 @@ export function TripSetupDialog({
               <div className="grid grid-cols-2 gap-3">
                 <label className={labelClass}>
                   Consumo (km/L)
-                  <input className={fieldClass} type="number" min="0.1" max="100" step="0.1" value={vehicle.consumptionKmPerL} onChange={(event) => setVehicle({ ...vehicle, consumptionKmPerL: Number(event.currentTarget.value) })} />
+                  <input className={fieldClass} type="number" min="0.1" max="100" step="0.1" value={Number.isFinite(vehicle.consumptionKmPerL) ? vehicle.consumptionKmPerL : ""} onChange={(event) => setVehicle({ ...vehicle, consumptionKmPerL: Number(event.currentTarget.value) })} />
                 </label>
                 <label className={labelClass}>
                   Preço manual/L (R$)
@@ -409,11 +456,11 @@ export function TripSetupDialog({
                 </label>
                 <label className={labelClass}>
                   Tanque (L)
-                  <input className={fieldClass} type="number" min="1" max="500" step="0.1" value={vehicle.tankLiters} onChange={(event) => setVehicle({ ...vehicle, tankLiters: Number(event.currentTarget.value) })} />
+                  <input className={fieldClass} type="number" min="1" max="500" step="0.1" value={Number.isFinite(vehicle.tankLiters) ? vehicle.tankLiters : ""} onChange={(event) => setVehicle({ ...vehicle, tankLiters: Number(event.currentTarget.value) })} />
                 </label>
                 <label className={labelClass}>
                   Combustível utilizável (L)
-                  <input className={fieldClass} type="number" min="0.1" max={vehicle.tankLiters} step="0.1" value={vehicle.usableLiters} onChange={(event) => setVehicle({ ...vehicle, usableLiters: Number(event.currentTarget.value) })} />
+                  <input className={fieldClass} type="number" min="0.1" max={Number.isFinite(vehicle.tankLiters) ? vehicle.tankLiters : undefined} step="0.1" value={Number.isFinite(vehicle.usableLiters) ? vehicle.usableLiters : ""} onChange={(event) => setVehicle({ ...vehicle, usableLiters: Number(event.currentTarget.value) })} />
                 </label>
               </div>
               <p className="text-xs text-muted">

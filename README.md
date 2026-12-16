@@ -6,19 +6,22 @@ Planejador pessoal de viagens rodoviárias para quem viaja de carro ou motocicle
 
 - Solicita localização pelo navegador somente quando a pessoa escolhe essa opção; identifica a localidade do GPS e também aceita origem e destino pesquisados manualmente. Sem nome disponível, exibe as coordenadas.
 - Atualiza a localização durante o uso quando a pessoa autorizou o acompanhamento. Coordenadas de GPS não são gravadas nas preferências persistidas.
-- Recomenda destinos brasileiros a partir da origem disponível, considerando distância/tempo rodoviário estimados, veículo e preferência de viagem diurna.
+- Recomenda destinos brasileiros a partir da origem disponível, considerando distância/tempo rodoviário estimados, veículo e preferência de viagem diurna. Após configurar a viagem, as recomendações ficam recolhidas no fim da página para priorizar as estatísticas da rota.
+- Mostra previsão meteorológica horária na saída e em até cinco pontos do percurso, quando a data cabe na janela de 16 dias, com indicação de fonte e possibilidade de tentar novamente; não inventa previsão fora da janela.
+- Oferece mapa em tela cheia com saída por Escape e tela de processamento que bloqueia interações durante consultas em andamento.
 - Calcula percurso e geometria de rota via OSRM; exibe distância, estimativa mínima de chegada, margem planejada, pausas e janela diurna aproximada (06h–18h).
 - Ajusta classe, modelo/ano e parâmetros do veículo: combustível, consumo, tanque, combustível utilizável e preço por litro. O assistente pode pesquisar com IA dados oficiais de consumo e tanque, exibindo a fonte para conferência.
 - Estima combustível e paradas para abastecimento; soma hospedagem somente quando o usuário informa um custo.
 - Exibe pedágios individualizados e soma as tarifas cadastradas apenas no corredor Rio de Janeiro–Brasília pela BR-040, sem apresentar tarifa desconhecida como R$ 0.
 - Usa IA Groq no servidor para buscar especificações veiculares e referências de preços de postos no corredor escolhido, além de organizar paradas e sugerir itens. Distâncias, custos e estimativas continuam calculados pelo aplicativo; os dados encontrados pela web são referências sujeitas a conferência.
-- Permite criar paradas adicionais, manter/evitar paradas, marcar checklist e baixar um resumo em PDF.
+- Permite criar paradas adicionais antes do cálculo ou após a rota aparecer, mantê-las/removê-las, marcar checklist e baixar um resumo em PDF. As paradas escolhidas são guardadas localmente sem salvar coordenadas do GPS do dispositivo.
+- Mantém o resumo “Um plano de estrada, não um pacote turístico” recolhido no fim da página após configurar a viagem.
 - Permite fechar o assistente inicial sem preencher dados e explorar a plataforma antes de configurar uma viagem.
 
 ## Limites e transparência
 
 - Este é um planejador, não um serviço de agência, reserva ou navegação curva a curva.
-- O mapa oferece atalhos para abrir a rota no Google Maps ou no Waze. O Waze pode recalcular a partir da localização atual e não recebe as paradas intermediárias do planejador.
+- O mapa oferece atalhos para abrir a rota no Google Maps ou no Waze. O Waze pode recalcular a partir da localização atual e não recebe as paradas intermediárias do planejador. Não há consulta à API paga Google Places ou preço em tempo real de postos; veja [`docs/planejamento-interativo.md`](docs/planejamento-interativo.md).
 - A plataforma não fornece trânsito ao vivo, disponibilidade de hospedagem ou garantia de chegada.
 - Rotas, tempos, consumo e custos são estimativas. O preço de combustível pode vir de pesquisa web com IA, mas não é cotação em tempo real e deve ser confirmado no posto; a estadia depende dos valores informados pelo usuário.
 - A lista de pedágios cobre somente o corredor cadastrado da BR-040. Fora dele — ou quando se adiciona uma parada intermediária personalizada — quantidade e tarifas ficam como não informadas e não entram no total.

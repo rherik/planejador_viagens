@@ -1,5 +1,6 @@
-import { ArrowUpRight, Clock3, MapPinned, RefreshCw } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Clock3, MapPinned, RefreshCw } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
+import { useState } from "react";
 import { DESTINATIONS } from "@/data/destinations";
 import type { TollVehicleClass } from "@/data/tolls";
 import {
@@ -31,6 +32,7 @@ export function DestinationRecommendations({
   onSelect: (destination: DestinationCandidate) => void;
 }) {
   const reducedMotion = useReducedMotion();
+  const [currentIndex, setCurrentIndex] = useState(0);
   const ranked = origin && metrics
     ? rankDestinations({
         destinations: DESTINATIONS,
@@ -55,6 +57,9 @@ export function DestinationRecommendations({
         estimatedTravelMinutes: null,
         requiresOvernight: false,
       }));
+  const activeIndex = Math.min(currentIndex, cards.length - 1);
+  const showPrevious = () => setCurrentIndex((index) => Math.max(0, index - 1));
+  const showNext = () => setCurrentIndex((index) => Math.min(cards.length - 1, index + 1));
 
   return (
     <section className="border-y border-line bg-surface px-4 py-10 sm:px-8" aria-labelledby="destinations-title">
@@ -98,11 +103,38 @@ export function DestinationRecommendations({
           </p>
         ) : null}
 
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {cards.map((destination) => {
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm font-medium text-fg" aria-live="polite" aria-atomic="true">
+            Destino {activeIndex + 1} de {cards.length}
+          </p>
+          <div className="flex items-center gap-2" aria-label="Navegação dos destinos">
+            <button type="button" onClick={showPrevious} disabled={activeIndex === 0}
+              aria-label="Destino anterior"
+              className="inline-flex size-11 items-center justify-center rounded-full border-2 border-line bg-bg text-fg disabled:opacity-40">
+              <ArrowLeft className="size-5" aria-hidden />
+            </button>
+            <button type="button" onClick={showNext} disabled={activeIndex === cards.length - 1}
+              aria-label="Próximo destino"
+              className="inline-flex size-11 items-center justify-center rounded-full border-2 border-line bg-bg text-fg disabled:opacity-40">
+              <ArrowRight className="size-5" aria-hidden />
+            </button>
+          </div>
+        </div>
+        <div className="mx-auto mt-4 max-w-xl overflow-hidden rounded-2xl" aria-roledescription="carrossel">
+          <motion.div className="flex" initial={false} animate={{ x: `-${activeIndex * 100}%` }}
+            transition={{ duration: reducedMotion ? 0 : 0.36, ease: "easeInOut" }}
+            style={{ touchAction: "pan-y" }}
+            onPanEnd={(_, info) => {
+              if (reducedMotion) return;
+              if (info.offset.x < -60) showNext();
+              if (info.offset.x > 60) showPrevious();
+            }}>
+          {cards.map((destination, index) => {
             const available = orderedIds.has(destination.id);
             return (
-              <motion.article layout={reducedMotion ? false : "position"} initial={false} whileInView={{ y: reducedMotion ? 0 : [8, 0] }} viewport={{ once: true, amount: 0.1 }} transition={{ duration: reducedMotion ? 0 : 0.25 }} key={destination.id} className="group overflow-hidden rounded-2xl border border-line bg-bg">
+              <motion.article key={destination.id} data-destination-card="" inert={index !== activeIndex}
+                aria-hidden={index !== activeIndex}
+                className="group w-full min-w-0 shrink-0 overflow-hidden rounded-2xl border border-line bg-bg">
                 <div className="relative h-44 overflow-hidden">
                   <DestinationArt category={destination.category} id={destination.id} />
                   <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-bg/95 via-bg/55 to-transparent px-4 pb-3 pt-10">
@@ -112,7 +144,7 @@ export function DestinationRecommendations({
                     <h3 className="mt-1 font-display text-2xl text-fg">{destination.name}</h3>
                   </div>
                   {typeof destination.distanceKm === "number" ? (
-                    <span className="absolute right-3 top-3 rounded-full bg-bg/90 px-3 py-1 text-xs font-medium text-fg">
+                    <span className="absolute right-3 top-3 rounded-full bg-bg px-3 py-1 text-xs font-medium text-fg">
                       {destination.distanceKm.toLocaleString("pt-BR", { maximumFractionDigits: 0 })} km
                     </span>
                   ) : null}
@@ -149,6 +181,7 @@ export function DestinationRecommendations({
               </motion.article>
             );
           })}
+          </motion.div>
         </div>
         <p className="mt-4 text-xs text-muted">
           Rotas e tempos são estimativas de planejamento; confirme condições, paradas e horários antes de sair. Mapas © OpenStreetMap contributors.

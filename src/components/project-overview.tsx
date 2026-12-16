@@ -25,10 +25,11 @@ const capabilities = [
   },
 ];
 
-export function ProjectOverview() {
+export function ProjectOverview({ collapsed = false }: { collapsed?: boolean }) {
   return (
+    <details id="sobre-o-projeto" aria-label="Sobre o Rota Livre" className="border-t border-line bg-surface" open={!collapsed}>
+      <summary className="mx-auto flex min-h-14 max-w-7xl cursor-pointer items-center px-4 text-sm font-semibold text-fg sm:px-8">Sobre o Rota Livre · Um plano de estrada, não um pacote turístico</summary>
     <section
-      id="sobre-o-projeto"
       className="scroll-mt-28 border-y border-line bg-surface px-4 py-12 sm:px-8 sm:py-16"
       aria-labelledby="project-overview-title"
     >
@@ -74,5 +75,6 @@ export function ProjectOverview() {
         </p>
       </div>
     </section>
+    </details>
   );
 }

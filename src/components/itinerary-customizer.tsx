@@ -3,6 +3,7 @@ import type { Stop } from "@/data/route";
 import type { VehiclePresetId } from "@/data/vehicles";
 import type { AIProvider, ItineraryAIOutput } from "@/lib/itinerary-ai-core";
 import type { VehicleProfile } from "@/lib/route-costs";
+import { vehicleIdentityError } from "@/lib/vehicle-identity";
 
 type Props = {
   routeLabel: string;
@@ -18,6 +19,7 @@ type Props = {
   vehicle: VehicleProfile;
   onVehiclePresetChange: (id: VehiclePresetId) => void;
   onVehicleChange: (vehicle: VehicleProfile) => void;
+  onEditVehicleDetails: () => void;
   lodgingCostsText: string;
   onLodgingCostsChange: (value: string) => void;
   packingText: string;
@@ -52,6 +54,7 @@ export function ItineraryCustomizer({
   vehicle,
   onVehiclePresetChange,
   onVehicleChange,
+  onEditVehicleDetails,
   lodgingCostsText,
   onLodgingCostsChange,
   packingText,
@@ -69,6 +72,7 @@ export function ItineraryCustomizer({
 }: Props) {
   const overnightOptions = availableStops.filter((stop) => stop.kinds.includes("sleep"));
   const isSimulationVehicle = vehiclePresetId === "civic-simulation";
+  const identityError = vehicleIdentityError(vehicle.name, vehicle.vehicleYear ?? Number.NaN, vehicle.manufactureYear);
 
   const updateNumber = (key: keyof VehicleProfile, raw: string) => {
     const value = raw === "" ? Number.NaN : Number(raw);
@@ -109,16 +113,26 @@ export function ItineraryCustomizer({
             </div>
 
             <label className={`${labelClass} mt-4`}>
-              Nome do veículo
+              Marca, modelo e versão
               <input
                 className={`${fieldClass} mt-1`}
                 maxLength={80}
+                placeholder="Ex.: Yamaha NMAX 160 ABS (sem ano)"
                 value={vehicle.name}
-                onChange={(event) =>
-                  onVehicleChange({ ...vehicle, name: event.currentTarget.value })
-                }
+                onChange={(event) => onVehicleChange({ ...vehicle, name: event.currentTarget.value })}
               />
             </label>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <label className={labelClass}>Ano do modelo
+                <input className={`${fieldClass} mt-1`} type="number" min="1950" max="2035" step="1" placeholder="Ex.: 2026" value={Number.isFinite(vehicle.vehicleYear) ? vehicle.vehicleYear : ""} onChange={(event) => updateNumber("vehicleYear", event.currentTarget.value)} />
+              </label>
+              <label className={labelClass}>Ano de fabricação (opcional)
+                <input className={`${fieldClass} mt-1`} type="number" min="1950" max="2035" step="1" placeholder="Ex.: 2025" value={Number.isFinite(vehicle.manufactureYear) ? vehicle.manufactureYear : ""} onChange={(event) => onVehicleChange({ ...vehicle, manufactureYear: event.currentTarget.value === "" ? undefined : Number(event.currentTarget.value) })} />
+              </label>
+            </div>
+            <p className="mt-2 text-xs text-muted">Ano do modelo é usado na busca oficial. Ao trocar nome, classe ou ano, consumo e tanque antigos são limpos para evitar previsões de outro veículo.</p>
+            {identityError ? <p className="mt-2 text-sm text-caution" role="alert">{identityError}</p> : null}
+            <button type="button" onClick={onEditVehicleDetails} className="mt-2 min-h-11 rounded-full border border-primary px-4 text-xs text-primary">Conferir dados oficiais do veículo</button>
             <div className="mt-3 grid grid-cols-2 gap-3">
               <label className={labelClass}>
                 Combustível

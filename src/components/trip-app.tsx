@@ -9,6 +9,7 @@ import { prep, stops, type Kind, type Stop } from "@/data/route";
 import { DESTINATIONS } from "@/data/destinations";
 import { DestinationRecommendations } from "@/components/destination-recommendations";
 import { ProjectOverview } from "@/components/project-overview";
+import { WeatherPanel } from "@/components/route-weather";
 import { ItineraryCustomizer } from "@/components/itinerary-customizer";
 import { TollCostBreakdown } from "@/components/toll-cost-breakdown";
 import { TripNavbar } from "@/components/trip-navbar";
@@ -35,6 +36,10 @@ import {
   type TripTimingEstimate,
 } from "@/lib/trip-planning";
 import type { AIProvider, ItineraryAIOutput } from "@/lib/itinerary-ai-core";
+import { vehicleIdentityError, withVehicleIdentity } from "@/lib/vehicle-identity";
+import { restoreManualWaypoints, serializeManualWaypoints } from "@/lib/manual-waypoints";
+
+const WAYPOINTS_STORAGE_KEY = "rota-livre.manual-waypoints.v1";
 
 const STORAGE_KEY = "rota-livre.trip-preferences.v1";
 const START_ID = "trip-origin";
@@ -134,6 +139,7 @@ export function TripApp() {
   const [destinationMetrics, setDestinationMetrics] = useState<Record<string, RouteMetric | null> | null>(null);
   const [destinationMetricsLoading, setDestinationMetricsLoading] = useState(false);
   const [destinationMetricsError, setDestinationMetricsError] = useState<string | null>(null);
+  const [recommendationsOpen, setRecommendationsOpen] = useState(false);
   const [manualWaypoints, setManualWaypoints] = useState<ManualWaypoint[]>([]);
   const [waypointQuery, setWaypointQuery] = useState("");
   const [waypointResults, setWaypointResults] = useState<GeoPlace[]>([]);
@@ -149,12 +155,16 @@ export function TripApp() {
   const [preferencesText, setPreferencesText] = useState("");
   const [done, setDone] = useState<Record<string, boolean>>({});
   const [isGenerating, setIsGenerating] = useState(false);
+  const [setupBusy, setSetupBusy] = useState(false);
+  const [weatherBusy, setWeatherBusy] = useState(false);
   const [aiResult, setAiResult] = useState<ItineraryAIOutput | null>(null);
   const [aiProvider, setAiProvider] = useState<AIProvider | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const routeRequestId = useRef(0);
   const recommendationRequestId = useRef(0);
   const manualPriceRevision = useRef(0);
+  const generationRequestId = useRef(0);
+  const busyOverlayRef = useRef<HTMLDivElement>(null);
   const lastRouteRequest = useRef<{
     origin: GeoPlace;
     destination: GeoPlace;
@@ -166,6 +176,7 @@ export function TripApp() {
   useEffect(() => {
     const restored = restoreTripPreferences(window.localStorage.getItem(STORAGE_KEY));
     setTripPreferences(restored);
+    setManualWaypoints(restored ? restoreManualWaypoints(window.localStorage.getItem(WAYPOINTS_STORAGE_KEY)).map((place) => ({ id: placeId(place), place })) : []);
     setSetupOpen(
       !restored ||
         !restored.destination ||
@@ -174,6 +185,11 @@ export function TripApp() {
     );
     setHasLoadedPreferences(true);
   }, []);
+
+  useEffect(() => {
+    if (!hasLoadedPreferences) return;
+    try { window.localStorage.setItem(WAYPOINTS_STORAGE_KEY, serializeManualWaypoints(manualWaypoints.map(({ place }) => place))); } catch { /* Keep selected stops in memory if storage is unavailable. */ }
+  }, [manualWaypoints, hasLoadedPreferences]);
 
   const origin = useMemo(() => {
     if (!tripPreferences) return null;
@@ -318,12 +334,12 @@ export function TripApp() {
   }, []);
 
   useEffect(() => {
-    if (!hasLoadedPreferences || !origin) return;
+    if (!hasLoadedPreferences || !origin || (destination && !recommendationsOpen)) return;
     const previous = lastRecommendationOrigin.current;
     if (previous && distanceBetween(previous, origin) < 5) return;
     lastRecommendationOrigin.current = origin;
     void refreshRecommendations(origin);
-  }, [hasLoadedPreferences, origin, refreshRecommendations]);
+  }, [hasLoadedPreferences, origin, destination, recommendationsOpen, refreshRecommendations]);
 
   const handleSearchPlaces = useCallback(async (query: string) => {
     const result = await searchTripPlaces({ data: { query } });
@@ -332,6 +348,8 @@ export function TripApp() {
   }, []);
 
   const saveTripPreferences = useCallback((next: TripPreferences, closeSetup = true) => {
+    ++generationRequestId.current;
+    setIsGenerating(false);
     setTripPreferences(next);
     try {
       window.localStorage.setItem(STORAGE_KEY, serializeTripPreferences(next));
@@ -360,9 +378,9 @@ export function TripApp() {
     manualPriceRevision, onApply: applyFuelPrice,
   });
 
-  const handleSaveSetup = (next: TripPreferences) => {
+  const handleSaveSetup = (next: TripPreferences, selectedWaypoints: GeoPlace[]) => {
     ++manualPriceRevision.current;
-    setManualWaypoints([]);
+    setManualWaypoints(selectedWaypoints.map((place) => ({ id: placeId(place), place })));
     setExcludedStopIds([]);
     setMandatoryStopIds([START_ID, DESTINATION_ID]);
     setPreferredOvernightStopId(null);
@@ -386,14 +404,17 @@ export function TripApp() {
 
   const handleEditVehicle = (nextVehicle: VehicleProfile) => {
     if (!tripPreferences) return;
-    if (!Object.is(nextVehicle.fuelPricePerL, tripPreferences.vehicle.fuelPricePerL)) ++manualPriceRevision.current;
-    saveTripPreferences({ ...tripPreferences, vehicle: nextVehicle }, false);
-    setAiResult(null);
-    setAiProvider(null);
+    const identityChanged = nextVehicle.name !== tripPreferences.vehicle.name || nextVehicle.vehicleYear !== tripPreferences.vehicle.vehicleYear || nextVehicle.vehicleClass !== tripPreferences.vehicle.vehicleClass;
+    const updated = identityChanged ? withVehicleIdentity(tripPreferences.vehicle, { name: nextVehicle.name, vehicleYear: nextVehicle.vehicleYear }) : nextVehicle;
+    const resolved = identityChanged ? { ...updated, vehicleClass: nextVehicle.vehicleClass, fuelType: nextVehicle.fuelType } : updated;
+    if (identityChanged || !Object.is(resolved.fuelPricePerL, tripPreferences.vehicle.fuelPricePerL)) ++manualPriceRevision.current;
+    saveTripPreferences({ ...tripPreferences, vehicle: resolved }, false);
   };
 
   const handleVehiclePresetChange = (presetId: "himalayan-411" | "civic-simulation") => {
-    handleEditVehicle(VEHICLE_PRESETS[presetId]);
+    if (!tripPreferences) return;
+    ++manualPriceRevision.current;
+    saveTripPreferences({ ...tripPreferences, vehicle: VEHICLE_PRESETS[presetId] }, false);
   };
 
   const addWaypoint = (place: GeoPlace) => {
@@ -446,9 +467,11 @@ export function TripApp() {
     manualWaypoints.length === 0 && usesBr040Catalog && vehicle
       ? estimateTolls(vehicle.vehicleClass)
       : null;
-  const distanceKm = route?.distanceMeters ? route.distanceMeters / 1000 : null;
+  const routeMatchesNearbyDeviceLocation = Boolean(route && origin && destination && tripPreferences?.originMode === "device" && tripPreferences.autoUpdateLocation && lastRouteRequest.current?.signature === route.signature && lastRouteRequest.current?.viaKey === viaSignature && lastRouteRequest.current?.destination.lat === destination.lat && lastRouteRequest.current?.destination.lon === destination.lon && distanceBetween(lastRouteRequest.current.origin, origin) < 5);
+  const currentRoute = route && !routeLoading && (route.signature === routeSignature || routeMatchesNearbyDeviceLocation) ? route : null;
+  const distanceKm = currentRoute ? currentRoute.distanceMeters / 1000 : null;
   const costEstimate: RouteCostEstimate | null = useMemo(() => {
-    if (!vehicle || distanceKm === null) return null;
+    if (!vehicle || distanceKm === null || vehicleIdentityError(vehicle.name, vehicle.vehicleYear ?? Number.NaN, vehicle.manufactureYear)) return null;
     try {
       return estimateRouteCosts({
         distanceKm,
@@ -461,12 +484,12 @@ export function TripApp() {
     }
   }, [vehicle, distanceKm, lodgingInput, tollEstimate]);
   const routeAverageSpeed = useMemo(() => {
-    if (!vehicle || !route || route.durationSeconds <= 0 || distanceKm === null) {
+    if (!vehicle || !currentRoute || currentRoute.durationSeconds <= 0 || distanceKm === null) {
       return vehicle ? averageSpeedForVehicleClass(vehicle.vehicleClass) : 72;
     }
-    const serviceSpeed = distanceKm / (route.durationSeconds / 3600);
+    const serviceSpeed = distanceKm / (currentRoute.durationSeconds / 3600);
     return Math.min(averageSpeedForVehicleClass(vehicle.vehicleClass), serviceSpeed);
-  }, [vehicle, route, distanceKm]);
+  }, [vehicle, currentRoute, distanceKm]);
   const timing: TripTimingEstimate | null = useMemo(() => {
     if (!tripPreferences || distanceKm === null) return null;
     try {
@@ -527,7 +550,7 @@ export function TripApp() {
   };
 
   const handleRecalculate = async () => {
-    if (!origin || !destination || !route || !costEstimate || !timing) {
+    if (!origin || !destination || !currentRoute || !costEstimate || !timing) {
       setAiError("Calcule uma rota válida antes de pedir à IA para organizá-la.");
       return;
     }
@@ -542,6 +565,7 @@ export function TripApp() {
       kinds,
       headline,
     }));
+    const generationId = ++generationRequestId.current;
     setIsGenerating(true);
     setAiError(null);
     try {
@@ -565,6 +589,7 @@ export function TripApp() {
           vehicle: vehicle!,
         },
       });
+      if (generationId !== generationRequestId.current) return;
       if (result.ok) {
         setAiResult(result.itinerary);
         setAiProvider(result.provider);
@@ -573,14 +598,14 @@ export function TripApp() {
         setAiError(result.message);
       }
     } catch {
-      setAiError("Não foi possível recalcular. A rota e os custos atuais foram mantidos; tente novamente.");
+      if (generationId === generationRequestId.current) setAiError("Não foi possível recalcular. A rota e os custos atuais foram mantidos; tente novamente.");
     } finally {
-      setIsGenerating(false);
+      if (generationId === generationRequestId.current) setIsGenerating(false);
     }
   };
 
   const handleDownloadPdf = () => {
-    if (!vehicle || !costEstimate || !route || !origin || !destination || !tripPreferences || !timing) return;
+    if (!vehicle || !costEstimate || !currentRoute || !origin || !destination || !tripPreferences || !timing) return;
     const pdfStops = activeStopsWithKm.map((stop) =>
       stop.km > 0 ? `${stop.name} · km ${stop.km.toLocaleString("pt-BR")}` : stop.name,
     );
@@ -614,7 +639,7 @@ export function TripApp() {
     [origin, destination, routeViaPoints],
   );
   const vehiclePresetId = vehicle ? vehiclePresetIdFor(vehicle) : "himalayan-411";
-  const canRecalculate = Boolean(route && costEstimate && timing && vehicle);
+  const canRecalculate = Boolean(currentRoute && costEstimate && timing && vehicle);
 
   const routeSearch = async (query: string) => {
     setWaypointSearching(true);
@@ -630,9 +655,27 @@ export function TripApp() {
     }
   };
 
+  const recommendations = (
+    <DestinationRecommendations
+      origin={origin}
+      vehicleClass={vehicle?.vehicleClass ?? "motorcycle"}
+      daylightOnly={tripPreferences?.daylightOnly ?? true}
+      metrics={destinationMetrics}
+      loading={destinationMetricsLoading}
+      error={destinationMetricsError}
+      onRefresh={refreshSuggestions}
+      onSelect={handleSelectDestination}
+    />
+  );
+
+  const busyMessage = setupBusy ? "Buscando dados da viagem…" : routeLoading ? "Calculando o percurso…" : waypointSearching ? "Buscando paradas…" : isGenerating ? "Organizando o roteiro…" : fuelPriceLoading ? "Pesquisando preços de combustível…" : destinationMetricsLoading ? "Atualizando recomendações…" : weatherBusy ? "Consultando a previsão meteorológica…" : null;
+  useEffect(() => {
+    if (busyMessage) busyOverlayRef.current?.focus();
+  }, [busyMessage]);
   return (
     <MotionConfig reducedMotion="user">
     <div className="min-h-screen bg-bg text-fg">
+      <div inert={Boolean(busyMessage)} aria-busy={Boolean(busyMessage)}>
       <TripNavbar
         origin={origin}
         destination={destination}
@@ -647,17 +690,17 @@ export function TripApp() {
       />
 
       <main>
-        <section className="mx-auto grid max-w-7xl gap-6 px-4 py-7 sm:px-8 lg:grid-cols-[0.9fr_1.1fr] lg:py-10">
+        <section className={`mx-auto grid max-w-7xl gap-6 px-4 sm:px-8 lg:grid-cols-[0.9fr_1.1fr] ${origin && destination ? "py-5 lg:py-6" : "py-7 lg:py-10"}`}>
           <div className="flex flex-col justify-center">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
-              Rota Livre · planejador pessoal de viagens rodoviárias
+              {origin && destination ? "Seu planejamento de viagem" : "Rota Livre · planejador pessoal de viagens rodoviárias"}
             </p>
-            <h1 className="mt-3 max-w-xl font-display text-4xl font-semibold leading-tight sm:text-5xl">
-              Planeje a estrada no seu ritmo — sem pacote de agência.
+            <h1 className={`mt-3 max-w-xl font-display font-semibold leading-tight ${origin && destination ? "text-3xl sm:text-4xl" : "text-4xl sm:text-5xl"}`}>
+              {origin && destination ? "Seu percurso, custos e previsão de chegada" : "Planeje a estrada no seu ritmo — sem pacote de agência."}
             </h1>
-            <p className="mt-4 max-w-xl text-muted">
+            {!origin || !destination ? <p className="mt-4 max-w-xl text-muted">
               Escolha origem pelo navegador ou manualmente, destino, veículo e horário. O Rota Livre reúne recomendações, percurso, chegada estimada e custos conhecidos; você personaliza as paradas com IA e exporta o plano em PDF.
-            </p>
+            </p> : null}
             {origin && destination ? (
               <div className="mt-6 flex flex-wrap items-center gap-2 text-sm">
                 <span className="rounded-full bg-surface px-3 py-2">{origin.label}</span>
@@ -678,16 +721,16 @@ export function TripApp() {
           </div>
 
           <div className="relative isolate z-0 min-h-[320px] overflow-hidden rounded-2xl border border-line bg-surface-2 lg:min-h-[430px]">
-            <TripRouteMap origin={origin} destination={destination} waypoints={waypointPlaces} geometry={!routeLoading && route?.signature === routeSignature ? route.geometry : null} />
+            <TripRouteMap origin={origin} destination={destination} waypoints={waypointPlaces} geometry={currentRoute?.geometry ?? null} />
             <div className="pointer-events-none absolute left-3 top-3 z-10 max-w-[calc(100%-10rem)] rounded-xl border border-line bg-bg px-3 py-2 text-sm">
-              {routeLoading ? "Calculando rota…" : route ? `${(route.distanceMeters / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 0 })} km rodoviários` : "O mapa mostrará a rota calculada"}
+              {routeLoading ? "Calculando rota…" : currentRoute ? `${(currentRoute.distanceMeters / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 0 })} km rodoviários` : "O mapa mostrará a rota calculada"}
             </div>
-            {navigationLinks && route && !routeLoading && route.signature === routeSignature ? (
+            {navigationLinks && currentRoute ? (
               <div className="absolute right-3 top-3 z-10">
                 <RouteNavigationMenu links={navigationLinks} />
               </div>
             ) : null}
-            {route && timing ? (
+            {currentRoute && timing ? (
               <div className="absolute bottom-3 left-3 right-3 grid grid-cols-2 gap-2 sm:left-auto sm:w-[22rem]">
                 <div className="rounded-xl border border-line bg-bg p-3">
                   <p className="text-xs text-muted">Chegada mínima</p>
@@ -702,17 +745,7 @@ export function TripApp() {
           </div>
         </section>
 
-        <DestinationRecommendations
-          origin={origin}
-          vehicleClass={vehicle?.vehicleClass ?? "motorcycle"}
-          daylightOnly={tripPreferences?.daylightOnly ?? true}
-          metrics={destinationMetrics}
-          loading={destinationMetricsLoading}
-          error={destinationMetricsError}
-          onRefresh={refreshSuggestions}
-          onSelect={handleSelectDestination}
-        />
-        <ProjectOverview />
+        {!origin || !destination ? recommendations : null}
 
         {origin && destination ? (
           <section className="mx-auto max-w-7xl px-4 py-8 sm:px-8">
@@ -729,10 +762,13 @@ export function TripApp() {
               </button>
             </div>
             <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Stat label="Distância rodoviária" value={route ? `${Math.round(route.distanceMeters / 1000).toLocaleString("pt-BR")} km` : "—"} hint={route ? "Rota por ruas e rodovias" : "Aguardando cálculo"} />
+              <Stat label="Distância rodoviária" value={currentRoute ? `${Math.round(currentRoute.distanceMeters / 1000).toLocaleString("pt-BR")} km` : "—"} hint={currentRoute ? "Rota por ruas e rodovias" : "Aguardando cálculo"} />
               <Stat label="Combustível" value={costEstimate ? money(costEstimate.fuelCostBRL) : "—"} hint={costEstimate ? `${costEstimate.fuelLiters.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} L · ${costEstimate.refuelStops} abastecimentos` : "Complete os dados do veículo"} />
               <Stat label="Pedágios" value={costEstimate?.tollCostBRL === null ? "Não informado" : costEstimate ? money(costEstimate.tollCostBRL!) : "—"} hint={tollEstimate ? `${tollEstimate.chargedPlazaCount}/${tollEstimate.plazaCount} cobranças · tarifa base BR-040` : "Sem tarifa verificada para esta rota"} />
               <Stat label="Total conhecido" value={costEstimate ? money(costEstimate.totalKnownCostBRL) : "—"} hint={costEstimate?.tollCostBRL === null ? "Não inclui pedágios sem tarifa verificada" : costEstimate?.lodgingCostProvided ? "Combustível + pedágio + estadia informada" : "Hospedagem não informada; fora do total"} />
+            </div>
+            <div className="mt-6">
+              <WeatherPanel origin={routeMatchesNearbyDeviceLocation && lastRouteRequest.current ? lastRouteRequest.current.origin : origin} destination={destination} viaPoints={routeViaPoints} geometry={currentRoute?.geometry ?? null} departureAt={tripPreferences?.departureAt ?? null} durationMinutes={timing && tripPreferences ? Math.max(1, Math.round((timing.minimumArrivalAt.getTime() - Date.parse(tripPreferences.departureAt)) / 60_000)) : null} distanceKm={distanceKm} enabled={Boolean(currentRoute)} onBusyChange={setWeatherBusy} />
             </div>
 
             <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(300px,0.85fr)]">
@@ -834,6 +870,7 @@ export function TripApp() {
             vehicle={vehicle!}
             onVehiclePresetChange={handleVehiclePresetChange}
             onVehicleChange={handleEditVehicle}
+            onEditVehicleDetails={() => setSetupOpen(true)}
             lodgingCostsText={lodgingCostsText}
             onLodgingCostsChange={(value) => setLodgingCostsText(value)}
             packingText={packingText}
@@ -844,7 +881,7 @@ export function TripApp() {
             aiResult={aiResult}
             aiProvider={aiProvider}
             aiError={aiError}
-            canDownloadPdf={Boolean(costEstimate && route && timing)}
+            canDownloadPdf={Boolean(costEstimate && currentRoute && timing)}
             canRecalculate={Boolean(canRecalculate)}
             onRecalculate={handleRecalculate}
             onDownloadPdf={handleDownloadPdf}
@@ -856,10 +893,10 @@ export function TripApp() {
             <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-2">
               <div>
                 <h2 className="font-display text-2xl">Estimativa do veículo</h2>
-                {vehicle ? <p className="mt-2 text-sm text-muted">{vehicle.name}{vehicle.vehicleYear ? ` · ${vehicle.vehicleYear}` : ""} · {vehicle.consumptionKmPerL} km/L · tanque {vehicle.tankLiters} L · {money(vehicle.fuelPricePerL)}/L.</p> : null}
+                {vehicle ? <p className="mt-2 text-sm text-muted">{vehicle.name}{vehicle.vehicleYear ? ` · ${vehicle.vehicleYear}` : ""} · {Number.isFinite(vehicle.consumptionKmPerL) ? `${vehicle.consumptionKmPerL} km/L` : "consumo a informar"} · {Number.isFinite(vehicle.tankLiters) ? `tanque ${vehicle.tankLiters} L` : "tanque a informar"} · {money(vehicle.fuelPricePerL)}/L.</p> : null}
                 <p className="mt-2 text-xs text-muted">Preço de planejamento editável. {fuelPriceLookup ? "A pesquisa é uma referência, não é preço ao vivo; confirme no posto." : "Sem preço verificado para a rota atual; o cálculo usa o valor manual/de referência anterior."}</p>
                 <ResearchFeedback state={fuelPriceLoading ? "loading" : fuelPriceMessage ? "error" : fuelPriceLookup ? "success" : null}>
-                  {fuelPriceLoading ? <p>Pesquisando preços recentes de postos no corredor da rota… Você pode continuar editando o preço manual.</p> : null}
+                  {fuelPriceLoading ? <p>Pesquisando preços recentes de postos no corredor da rota… Aguarde o término da pesquisa.</p> : null}
                   {fuelPriceMessage ? <p>{fuelPriceMessage}</p> : null}
                   {fuelPriceLookup ? <>
                     <p>Média pesquisada: {money(fuelPriceLookup.averagePriceBRL)}/L · {fuelPriceLookup.stations.length} posto(s) · referência {fuelPriceLookup.sampledAt}. {fuelPriceLookup.note}</p>
@@ -896,19 +933,36 @@ export function TripApp() {
             </div>
           </section>
         ) : null}
+        {origin && destination ? (
+          <details className="border-t border-line bg-surface" aria-label="Ideias de destino" onToggle={(event) => setRecommendationsOpen(event.currentTarget.open)}>
+            <summary className="mx-auto flex min-h-14 max-w-7xl cursor-pointer items-center px-4 text-sm font-semibold sm:px-8">Explorar recomendações de destinos</summary>
+            {recommendations}
+          </details>
+        ) : null}
+        <ProjectOverview collapsed={Boolean(origin && destination)} />
       </main>
+      </div>
 
       <TripSetupDialog
         open={setupOpen}
         initial={tripPreferences}
+        initialWaypoints={manualWaypoints.map(({ place }) => place)}
         deviceLocation={currentLocation}
         locationMessage={locationMessage}
         onRequestDeviceLocation={requestDeviceLocation}
         onSearchPlaces={handleSearchPlaces}
         onSubmit={handleSaveSetup}
+        onBusyChange={setSetupBusy}
         onOpenChange={setSetupOpen}
       />
       <DonationModal isOpen={donationOpen} onClose={() => setDonationOpen(false)} />
+      {busyMessage ? <div ref={busyOverlayRef} role="status" aria-label="Processando viagem" aria-live="polite" tabIndex={-1} onKeyDown={(event) => { if (event.key === "Tab") event.preventDefault(); }} className="fixed inset-0 z-[1200] flex items-center justify-center bg-bg p-6 text-center text-fg outline-none">
+        <div className="rounded-2xl border-2 border-line bg-surface p-6 shadow-2xl sm:p-8">
+          <div className="mx-auto mb-4 size-10 animate-spin rounded-full border-4 border-line border-t-primary motion-reduce:animate-none" aria-hidden="true" />
+          <p className="font-display text-xl font-semibold">{busyMessage}</p>
+          <p className="mt-2 max-w-sm text-sm text-muted">Aguarde o processo terminar. Se o serviço falhar, você poderá tentar novamente.</p>
+        </div>
+      </div> : null}
     </div>
     </MotionConfig>
   );
