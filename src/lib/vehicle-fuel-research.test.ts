@@ -79,6 +79,35 @@ test("no fresh corridor station is an unavailable result, never a fabricated fal
   await assert.rejects(service.fuel(fuelInput), /postos|preços/);
 });
 
+test("falls back to Gemini grounded search for route fuel when Groq fails", async () => {
+  const calls: string[] = [];
+  const service = createVehicleFuelLookup({ apiKey: "groq-test", geminiApiKey: "gemini-test", now,
+    fetchImpl: async (url, init) => {
+      calls.push(String(url));
+      if (String(url).includes("api.groq.com")) return new Response("upstream unavailable", {status:503});
+      assert.match(String(url), /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-3-flash-preview:generateContent/);
+      assert.equal(new Headers(init?.headers).get("x-goog-api-key"), "gemini-test");
+      const body = JSON.parse(String(init?.body));
+      assert.deepEqual(body.tools, [{google_search:{}}]);
+      return new Response(JSON.stringify({candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify({fuelType:"gasoline",stations:[station],note:"Pesquisa fixture, não preço real."})}]},groundingMetadata:{groundingChunks:[{web:{uri:station.sourceUrl}}]}}]}));
+    },
+  });
+  const result = await service.fuel(fuelInput);
+  assert.equal(result.averagePriceBRL, 6);
+  assert.equal(result.stations.length, 1);
+  assert.equal(calls.length, 2);
+});
+
+test("does not accept ungrounded Gemini prices as observed stations", async () => {
+  let calls = 0;
+  const service = createVehicleFuelLookup({geminiApiKey:"gemini-test", now, fetchImpl: async () => {
+    calls++;
+    return new Response(JSON.stringify({candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify({fuelType:"gasoline",stations:[station],note:"Fictício"})}]}}]}));
+  }});
+  await assert.rejects(service.fuel(fuelInput), /pesquisa|postos|preços/);
+  assert.equal(calls, 1);
+});
+
 test("provider bodies and schema dumps do not escape into user-facing errors", async () => {
   const service = createVehicleFuelLookup({ apiKey: "test", fetchImpl: async () => new Response("secret provider body", { status: 500 }) });
   await assert.rejects(service.vehicle(input), (error: unknown) => {

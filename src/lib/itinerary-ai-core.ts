@@ -11,7 +11,7 @@ const itineraryAIOutputSchema = z.object({
 
 export type ItineraryAIOutput = z.infer<typeof itineraryAIOutputSchema>;
 
-export type AIProvider = "groq" | "local";
+export type AIProvider = "groq" | "gemini" | "local";
 export type AIResult =
   | { ok: true; provider: AIProvider; usedFallback: boolean; itinerary: ItineraryAIOutput }
   | {
@@ -23,6 +23,8 @@ export type AIResult =
 export type AIEnvironment = {
   GROQ_API_KEY?: string;
   GROQ_MODEL?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
   LOCAL_LLM_API_KEY?: string;
   LOCAL_LLM_MODEL?: string;
   localFallbackEnabled?: boolean;
@@ -30,6 +32,7 @@ export type AIEnvironment = {
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b";
+const DEFAULT_GEMINI_MODEL = "gemini-3-flash-preview";
 const DEFAULT_LOCAL_URL = "http://127.0.0.1:3002/v1/chat/completions";
 const DEFAULT_LOCAL_MODEL = "auto";
 const MAX_COMPLETION_TOKENS = 650;
@@ -171,7 +174,7 @@ async function callProvider({
   model,
   fetchImpl,
 }: {
-  provider: AIProvider;
+  provider: "groq" | "local";
   input: ItineraryAIInput;
   apiKey: string;
   model: string;
@@ -208,6 +211,29 @@ async function callProvider({
   return validateOutput(parseJSONText(contentFromResponse(payload)), input);
 }
 
+async function callGemini(input: ItineraryAIInput, apiKey: string, model: string, fetchImpl: typeof fetch) {
+  const supportedModel = /^gemini-[a-z\d.-]+$/i.test(model) ? model : DEFAULT_GEMINI_MODEL;
+  const response = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${supportedModel}:generateContent`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents: [{ role: "user", parts: [{ text: promptFor(input) }] }],
+      generationConfig: { temperature: 0.2, maxOutputTokens: 4096 },
+    }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`Gemini returned HTTP ${response.status}`);
+  const payload = await response.json() as { candidates?: Array<{
+    finishReason?: string; content?: { parts?: Array<{ text?: string }> };
+  }> };
+  const candidate = payload.candidates?.[0];
+  if (candidate?.finishReason !== "STOP") throw new Error("Incomplete Gemini response");
+  const content = candidate.content?.parts?.map(part => part.text ?? "").join("\n");
+  if (!content) throw new Error("Empty Gemini response");
+  return validateOutput(parseJSONText(content), input);
+}
+
 export async function generateItineraryWithFallback(
   rawInput: unknown,
   env: AIEnvironment,
@@ -232,6 +258,13 @@ export async function generateItineraryWithFallback(
       model: env.GROQ_MODEL?.trim() || DEFAULT_GROQ_MODEL,
     });
   }
+  if (env.GEMINI_API_KEY?.trim()) {
+    attempts.push({
+      provider: "gemini",
+      key: env.GEMINI_API_KEY.trim(),
+      model: env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL,
+    });
+  }
   if (env.LOCAL_LLM_API_KEY?.trim() && env.localFallbackEnabled !== false) {
     attempts.push({
       provider: "local",
@@ -245,25 +278,27 @@ export async function generateItineraryWithFallback(
       code: "AI_UNAVAILABLE",
       message:
         env.localFallbackEnabled === false
-          ? "Configure a chave da Groq para esta implantação. O fallback do servidor local está disponível apenas durante o desenvolvimento. O roteiro atual foi mantido."
-          : "Configure a chave da Groq ou do modelo local. O roteiro atual foi mantido.",
+          ? "Configure a chave da Groq ou Gemini para esta implantação. O fallback do servidor local está disponível apenas durante o desenvolvimento. O roteiro atual foi mantido."
+          : "Configure a chave da Groq, Gemini ou do modelo local. O roteiro atual foi mantido.",
     };
   }
 
   for (let index = 0; index < attempts.length; index += 1) {
     const attempt = attempts[index];
     try {
-      const itinerary = await callProvider({
-        provider: attempt.provider,
-        input,
-        apiKey: attempt.key,
-        model: attempt.model,
-        fetchImpl,
-      });
+      const itinerary = attempt.provider === "gemini"
+        ? await callGemini(input, attempt.key, attempt.model, fetchImpl)
+        : await callProvider({
+            provider: attempt.provider,
+            input,
+            apiKey: attempt.key,
+            model: attempt.model,
+            fetchImpl,
+          });
       return {
         ok: true,
         provider: attempt.provider,
-        usedFallback: attempt.provider === "local",
+        usedFallback: index > 0,
         itinerary,
       };
     } catch {
@@ -276,7 +311,7 @@ export async function generateItineraryWithFallback(
     code: "AI_UNAVAILABLE",
     message:
       env.localFallbackEnabled === false
-        ? "A Groq está indisponível e o modelo local está indisponível nesta implantação. O roteiro atual foi mantido; tente novamente mais tarde."
-        : "A Groq e o modelo local estão indisponíveis. O roteiro atual foi mantido; confira a conexão e tente novamente.",
+        ? "Os provedores Groq e Gemini estão indisponíveis; o modelo local está indisponível nesta implantação. O roteiro atual foi mantido; tente novamente mais tarde."
+        : "A IA está indisponível na Groq, Gemini e no modelo local. O roteiro atual foi mantido; confira a conexão e tente novamente.",
   };
 }

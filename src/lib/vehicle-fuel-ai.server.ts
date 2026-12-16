@@ -23,7 +23,12 @@ async function cached<T>(key: string, ttl: number, run: () => Promise<T>): Promi
   return task;
 }
 function lookup() {
-  return createVehicleFuelLookup({ apiKey: process.env.GROQ_API_KEY, model: process.env.GROQ_RESEARCH_MODEL });
+  return createVehicleFuelLookup({
+    apiKey: process.env.GROQ_API_KEY,
+    model: process.env.GROQ_RESEARCH_MODEL,
+    geminiApiKey: process.env.GEMINI_API_KEY,
+    geminiModel: process.env.GEMINI_MODEL,
+  });
 }
 function safeMessage(error: unknown): string {
   // Only our short, controlled service messages can leave the server.

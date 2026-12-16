@@ -15,6 +15,8 @@ export async function runItineraryAI(input: ItineraryAIInput) {
   return generateItineraryWithFallback(input, {
     GROQ_API_KEY: process.env.GROQ_API_KEY,
     GROQ_MODEL: process.env.GROQ_MODEL,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    GEMINI_MODEL: process.env.GEMINI_MODEL,
     LOCAL_LLM_API_KEY: process.env.LOCAL_LLM_API_KEY,
     LOCAL_LLM_MODEL: process.env.LOCAL_LLM_MODEL,
     localFallbackEnabled: process.env.NODE_ENV !== "production",
