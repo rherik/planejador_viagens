@@ -438,10 +438,10 @@ export function TripApp() {
               {origin && destination ? "Seu planejamento de viagem" : "Rota Livre · planejador pessoal de viagens rodoviárias"}
             </p>
             <h1 className={`mt-3 max-w-xl font-display font-semibold leading-tight ${origin && destination ? "text-3xl sm:text-4xl" : "text-4xl sm:text-5xl"}`}>
-              {origin && destination ? "Seu percurso, custos e previsão de chegada" : "Planeje a estrada no seu ritmo — sem pacote de agência."}
+              {origin && destination ? "Seu percurso, custos e previsão de chegada" : "Planeje sua viagem de carro ou moto"}
             </h1>
             {!origin || !destination ? <p className="mt-4 max-w-xl text-muted">
-              Escolha origem pelo navegador ou manualmente, destino, veículo e horário. O Rota Livre reúne recomendações, percurso, chegada estimada e custos conhecidos; você personaliza as paradas com IA e exporta o plano em PDF.
+              Calcule distância, combustível, pedágios conhecidos, autonomia e orçamento da viagem. Escolha origem, destino, veículo e horário, organize suas paradas e leve o roteiro em PDF.
             </p> : null}
             {origin && destination ? (
               <div className="mt-6 flex flex-wrap items-center gap-2 text-sm">

@@ -2,6 +2,13 @@
 
 Planejador pessoal de viagens rodoviárias para quem viaja de carro ou motocicleta. O Rota Livre ajuda a transformar origem, destino, veículo e ritmo de viagem em um roteiro editável com mapa, recomendações, horários e custos estimados — sem vender pacotes, passagens ou reservas.
 
+## Configuração e publicação
+
+- [Tutorial de variáveis de ambiente: Redis, IA, Google Places e Vercel](docs/ROTA_LIVRE_TUTORIAL_AMBIENTE.md).
+- [Modelo de configuração sem credenciais](docs/etapa4.env.example).
+- [Pesquisa de mercado e SEO](docs/ROTA_LIVRE_PESQUISA_MERCADO.md).
+- [Notas técnicas da etapa 3](docs/ROTA_LIVRE_ETAPA3.md).
+
 ## O que a plataforma faz
 
 - Solicita localização pelo navegador somente quando a pessoa escolhe essa opção; identifica a localidade do GPS e também aceita origem e destino pesquisados manualmente. Sem nome disponível, exibe as coordenadas.
@@ -12,19 +19,19 @@ Planejador pessoal de viagens rodoviárias para quem viaja de carro ou motocicle
 - Calcula percurso e geometria de rota via OSRM; exibe distância, estimativa mínima de chegada, margem planejada, pausas e janela diurna aproximada (06h–18h).
 - Ajusta classe (Moto/Carro), modelo/ano e parâmetros do veículo: combustível, consumo, capacidade total do tanque, volume utilizável antes da reserva e preço por litro. Pesquisa por IA na própria seção de personalização, com indicação das fontes propostas para conferência; dados sem fonte compatível continuam manuais.
 - Separa consumo/custo total da viagem de litros mínimos a comprar na estrada. Calcula autonomia até a reserva e um limite de planejamento com margem editável (20% por padrão); não apresenta o limite como um posto verificado.
-- Exibe pedágios individualizados e soma as tarifas cadastradas apenas no corredor Rio de Janeiro–Brasília pela BR-040, sem apresentar tarifa desconhecida como R$ 0.
-- Usa IA Groq no servidor para buscar especificações veiculares e referências de preços de postos no corredor escolhido, além de organizar paradas e sugerir itens. Distâncias, custos e estimativas continuam calculados pelo aplicativo; os dados encontrados pela web são referências sujeitas a conferência.
-- Permite criar paradas adicionais antes do cálculo ou após a rota aparecer, mantê-las/removê-las, marcar checklist e baixar um resumo em PDF. As paradas escolhidas são guardadas localmente sem salvar coordenadas do GPS do dispositivo.
+- Identifica possíveis praças federais próximas à rota com dados da ANTT e soma tarifas verificadas quando disponíveis. Não assume tarifa desconhecida como R$ 0.
+- Usa IA Groq e Gemini no servidor, com Redis para limites e cache em produção, para buscar especificações veiculares e referências de preços de postos no corredor escolhido, além de organizar paradas e sugerir itens. Distâncias, custos e estimativas continuam calculados pelo aplicativo; os dados encontrados pela web são referências sujeitas a conferência.
+- Permite criar e classificar paradas adicionais, marcar checklist, calcular o orçamento por categoria e baixar o roteiro com gráfico de despesas em PDF. As paradas escolhidas são guardadas localmente sem salvar coordenadas do GPS do dispositivo.
 - Mantém o resumo “Um plano de estrada, não um pacote turístico” recolhido no fim da página após configurar a viagem.
 - Permite fechar o assistente inicial sem preencher dados e explorar a plataforma antes de configurar uma viagem.
 
 ## Limites e transparência
 
 - Este é um planejador, não um serviço de agência, reserva ou navegação curva a curva.
-- O mapa oferece atalhos para abrir a rota no Google Maps ou no Waze. O Waze pode recalcular a partir da localização atual e não recebe as paradas intermediárias do planejador. Não há consulta à API paga Google Places ou preço em tempo real de postos; veja [`docs/planejamento-interativo.md`](docs/planejamento-interativo.md).
+- O mapa oferece atalhos para abrir a rota no Google Maps ou no Waze. O Waze pode recalcular a partir da localização atual e não recebe as paradas intermediárias do planejador. A consulta opcional Google Places fica em `/consultar-locais`, sem mapa nem exportação, desabilitada por padrão. Preços, quando disponíveis, não são cotações em tempo real.
 - A plataforma não fornece trânsito ao vivo, disponibilidade de hospedagem ou garantia de chegada.
 - Rotas, tempos, consumo e custos são estimativas. O preço de combustível pode vir de pesquisa web com IA, mas não é cotação em tempo real e deve ser confirmado no posto; a estadia depende dos valores informados pelo usuário.
-- A lista de pedágios cobre somente o corredor cadastrado da BR-040. Fora dele — ou quando se adiciona uma parada intermediária personalizada — quantidade e tarifas ficam como não informadas e não entram no total.
+- A identificação de praças federais pela ANTT não garante cobrança ou cobertura nacional de tarifas. Tarifas desconhecidas não entram no subtotal conhecido. Valide sentidos, free flow, classe e vigência.
 - O FreeLLM em `127.0.0.1:3002` é um fallback pessoal de desenvolvimento local. Uma aplicação publicada na Vercel não consegue acessar o computador do proprietário; o fallback local é desabilitado em produção.
 - O projeto usa Nominatim/OpenStreetMap para busca de localidades e OSRM para rotas. Veja `docs/deploy-vercel.md` para as políticas e limitações dos serviços públicos, atribuição e opções de configuração.
 
@@ -33,7 +40,7 @@ Planejador pessoal de viagens rodoviárias para quem viaja de carro ou motocicle
 - React 19, TypeScript, TanStack Start/Router e Vite.
 - Tailwind CSS v4, Radix UI, Leaflet e Motion (`motion/react`), respeitando movimento reduzido.
 - Zod para validar dados de entrada e respostas da IA.
-- Groq API server-side, com FreeLLM pessoal apenas no ambiente local de desenvolvimento.
+- Groq e Gemini server-side, Redis REST para cache e quotas em produção, com FreeLLM pessoal apenas no ambiente local de desenvolvimento.
 - jsPDF para o resumo em PDF.
 - Node.js test runner, TypeScript e ESLint.
 - Nitro com preset Vercel para o build de produção.
@@ -58,7 +65,7 @@ Abra `http://localhost:8080`. O primeiro acesso apresenta o assistente de viagem
 
 ### Variáveis locais opcionais
 
-Crie um arquivo `.env` local (ele é ignorado pelo Git) se for usar a Groq ou o modelo pessoal. Nunca inclua valores reais em commits, no cliente ou em variáveis com prefixo `VITE_`.
+Crie ou preserve `.env.local` (ignorado pelo Git); use o [tutorial completo](docs/ROTA_LIVRE_TUTORIAL_AMBIENTE.md) e o [modelo de variáveis](docs/etapa4.env.example). O exemplo a seguir resume apenas o provedor e os endpoints antigos; em produção Redis e segredo HMAC também são necessários para pesquisa externa. Nunca inclua valores reais em commits, no cliente ou em variáveis com prefixo `VITE_`.
 
 ```dotenv
 GROQ_API_KEY=<chave-da-sua-conta-groq>

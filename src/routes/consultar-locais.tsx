@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { searchGooglePlaces } from "@/lib/google-places";
 import { fuelPriceBRL,safeGoogleLink,type GooglePlace } from "@/lib/google-places-contract";
-export const Route=createFileRoute("/consultar-locais")({component:PlacesPage});
+export const Route=createFileRoute("/consultar-locais")({component:PlacesPage, head:()=>({meta:[{title:"Consultar estabelecimentos | Rota Livre"},{name:"description",content:"Consulta opcional de estabelecimentos e preços de combustível quando disponíveis."},{name:"robots",content:"noindex,follow"}]})});
 const money=(v:number)=>v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const labels:Record<string,string>={REGULAR_UNLEADED:"Gasolina comum",MIDGRADE:"Gasolina intermediária",PREMIUM:"Gasolina premium",DIESEL:"Diesel",DIESEL_PLUS:"Diesel plus",E100:"Etanol (E100)",E85:"E85",E80:"E80"};
 function PlacesPage(){

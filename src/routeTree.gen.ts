@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as GuiaPlanejamentoRouteImport } from './routes/guia-planejamento'
 import { Route as ConsultarLocaisRouteImport } from './routes/consultar-locais'
 
 const IndexRoute = IndexRouteImport.update({
@@ -20,34 +21,41 @@ const IndexRoute = IndexRouteImport.update({
 
 const ConsultarLocaisRoute = ConsultarLocaisRouteImport.update({ id: "/consultar-locais", path: "/consultar-locais", getParentRoute: () => rootRouteImport } as any)
 
+const GuiaPlanejamentoRoute = GuiaPlanejamentoRouteImport.update({ id: '/guia-planejamento', path: '/guia-planejamento', getParentRoute: () => rootRouteImport } as any)
+
 export interface FileRoutesByFullPath {
+  '/guia-planejamento': typeof GuiaPlanejamentoRoute
   '/consultar-locais': typeof ConsultarLocaisRoute
   '/': typeof IndexRoute
 }
 export interface FileRoutesByTo {
+  '/guia-planejamento': typeof GuiaPlanejamentoRoute
   '/consultar-locais': typeof ConsultarLocaisRoute
   '/': typeof IndexRoute
 }
 export interface FileRoutesById {
+  '/guia-planejamento': typeof GuiaPlanejamentoRoute
   '/consultar-locais': typeof ConsultarLocaisRoute
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/consultar-locais'
+  fullPaths: '/' | '/consultar-locais' | '/guia-planejamento'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/consultar-locais'
-  id: '__root__' | '/' | '/consultar-locais'
+  to: '/' | '/consultar-locais' | '/guia-planejamento'
+  id: '__root__' | '/' | '/consultar-locais' | '/guia-planejamento'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
+  GuiaPlanejamentoRoute: typeof GuiaPlanejamentoRoute
   ConsultarLocaisRoute: typeof ConsultarLocaisRoute
   IndexRoute: typeof IndexRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/guia-planejamento': { id: '/guia-planejamento'; path: '/guia-planejamento'; fullPath: '/guia-planejamento'; preLoaderRoute: typeof GuiaPlanejamentoRouteImport; parentRoute: typeof rootRouteImport }
     '/consultar-locais': { id: '/consultar-locais'; path: '/consultar-locais'; fullPath: '/consultar-locais'; preLoaderRoute: typeof ConsultarLocaisRouteImport; parentRoute: typeof rootRouteImport }
     '/': {
       id: '/'
@@ -60,6 +68,7 @@ declare module '@tanstack/react-router' {
 }
 
 const rootRouteChildren: RootRouteChildren = {
+  GuiaPlanejamentoRoute: GuiaPlanejamentoRoute,
   ConsultarLocaisRoute: ConsultarLocaisRoute,
   IndexRoute: IndexRoute,
 }
