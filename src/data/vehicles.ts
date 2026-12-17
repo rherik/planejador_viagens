@@ -15,6 +15,7 @@ export const VEHICLE_PRESETS: Record<VehiclePresetId, VehicleProfile> = {
   },
   "civic-simulation": {
     name: "Honda Civic (simulação)",
+    vehicleYear: 2022,
     vehicleClass: "car",
     fuelType: "gasoline",
     consumptionKmPerL: 10,

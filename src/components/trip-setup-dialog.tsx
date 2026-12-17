@@ -112,6 +112,7 @@ export function TripSetupDialog({
 
   const chooseVehicle = (preset: VehiclePresetId) => {
     const nextVehicle = VEHICLE_PRESETS[preset];
+    if (vehicleClass === nextVehicle.vehicleClass) return;
     setVehicle(nextVehicle);
     setVehicleClass(nextVehicle.vehicleClass);
     setVehicleYear(nextVehicle.vehicleYear ?? 2022);
@@ -139,7 +140,7 @@ export function TripSetupDialog({
     setVehicleLookupSource(null);
   };
   const lookupSpecs = async () => {
-    if (!open || identityError) return;
+    if (!open || identityError || vehicleLookupLoading) return;
     const requestId = ++vehicleRequestId.current;
     setVehicleLookupLoading(true);
     setVehicleLookupError(null);
@@ -154,7 +155,8 @@ export function TripSetupDialog({
       if (specs.fuelType !== vehicle.fuelType || specs.year !== vehicleYear) {
         throw new Error("A fonte não corresponde ao ano e combustível escolhidos. Mantivemos seus dados manuais.");
       }
-      setVehicle((current) => applyResearchedVehicleSpecs({ ...current, vehicleYear }, specs));
+      const updated = applyResearchedVehicleSpecs({ ...vehicle, vehicleYear }, specs);
+      setVehicle(updated);
       setVehicleLookupSource(specs);
     } catch (error) {
       if (requestId === vehicleRequestId.current) setVehicleLookupError(error instanceof Error ? error.message : "Não encontramos especificações oficiais para esse veículo.");
@@ -452,7 +454,7 @@ export function TripSetupDialog({
                 </label>
                 <label className={labelClass}>
                   Tanque (L) <span className="text-red-500">*</span>
-                  <input className={fieldClass} type="number" min="1" max="500" step="0.1" value={Number.isFinite(vehicle.tankLiters) ? vehicle.tankLiters : ""} onChange={(event) => setVehicle({ ...vehicle, tankLiters: Number(event.currentTarget.value) })} />
+                  <input className={fieldClass} type="number" min="1" max="500" step="0.1" value={Number.isFinite(vehicle.tankLiters) ? vehicle.tankLiters : ""} onChange={(event) => setVehicle({ ...vehicle, tankLiters: event.currentTarget.valueAsNumber, usableLiters: Number.NaN })} />
                 </label>
                 <label className={labelClass}>
                   Combustível utilizável (L) <span className="text-muted">(opcional)</span>

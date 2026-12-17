@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { estimateTripTiming, rankDestinations, serializeTripPreferences } from "./trip-planning.ts";
+import { estimateTripTiming, rankDestinations, serializeTripPreferences, restoreTripPreferences } from "./trip-planning.ts";
 import { estimateRouteCosts } from "./route-costs.ts";
 
 const car = {
@@ -106,4 +106,14 @@ test("unknown toll cost stays unknown and is not silently included as zero", () 
   assert.equal(estimate.tollCostBRL, null);
   assert.equal(estimate.tollPlazaCount, null);
   assert.equal(estimate.totalKnownCostBRL, estimate.fuelCostBRL);
+});
+
+
+test("restores incomplete drafts without null numeric values or GPS coordinates", () => {
+  const saved = serializeTripPreferences({ version:1, originMode:"device", origin:{label:"GPS",lat:1,lon:2}, destination:null, vehicle:{...car, vehicleYear:2022, fuelPricePerL:Number.NaN}, departureAt:"2026-12-14T08:00", daylightOnly:true, extraMinutes:0, autoUpdateLocation:true });
+  const restored = restoreTripPreferences(saved);
+  assert.equal(restored?.origin,null);
+  assert.ok(Number.isNaN(restored?.vehicle.fuelPricePerL));
+  assert.equal(restoreTripPreferences(saved.replace('"car"','"truck"')),null);
+  assert.equal(restoreTripPreferences(saved.replace('2026-12-14T08:00','not a date')),null);
 });

@@ -92,6 +92,7 @@ export function restoreTripPreferences(raw: string | null): TripPreferences | nu
       (candidate.destination !== null && candidate.destination !== undefined && !isPlace(candidate.destination)) ||
       !candidate.vehicle ||
       typeof candidate.departureAt !== "string" ||
+      !Number.isFinite(Date.parse(candidate.departureAt)) ||
       typeof candidate.daylightOnly !== "boolean" ||
       typeof candidate.extraMinutes !== "number" ||
       !Number.isFinite(candidate.extraMinutes) ||
@@ -101,9 +102,28 @@ export function restoreTripPreferences(raw: string | null): TripPreferences | nu
     ) {
       return null;
     }
+    const vehicle = candidate.vehicle;
+    if (typeof vehicle !== "object" || typeof vehicle.name !== "string" || vehicle.name.length > 120 ||
+        !["car", "motorcycle"].includes(vehicle.vehicleClass) ||
+        !["gasoline", "ethanol", "diesel"].includes(vehicle.fuelType)) return null;
+    // JSON serializes NaN as null. Restore deliberately incomplete numeric fields
+    // as NaN so an interrupted edit never appears as a valid zero or crashes rendering.
+    const numeric = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : Number.NaN;
     return {
       ...(candidate as TripPreferences),
       origin: candidate.originMode === "device" ? null : (candidate.origin ?? null),
+      destination: candidate.destination ?? null,
+      vehicle: {
+        name: vehicle.name,
+        vehicleClass: vehicle.vehicleClass,
+        fuelType: vehicle.fuelType,
+        vehicleYear: numeric(vehicle.vehicleYear),
+        manufactureYear: vehicle.manufactureYear == null ? undefined : numeric(vehicle.manufactureYear),
+        consumptionKmPerL: numeric(vehicle.consumptionKmPerL),
+        tankLiters: numeric(vehicle.tankLiters),
+        usableLiters: numeric(vehicle.usableLiters),
+        fuelPricePerL: numeric(vehicle.fuelPricePerL),
+      },
     };
   } catch {
     return null;

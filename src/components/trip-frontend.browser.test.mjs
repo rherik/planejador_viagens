@@ -61,7 +61,7 @@ async function setup(t, viewport = { width: 1280, height: 900 }, mode = "dialog"
 }
 const specsFixture = {
   ok: true,
-  specs: { vehicleName:"Royal Enfield Himalayan 411", year:2022, fuelType:"gasoline", tankLiters:18,
+  specs: { vehicleName:"Royal Enfield Himalayan 411", year:2022, vehicleClass:"motorcycle", fuelType:"gasoline", tankLiters:18,
     consumptionKmPerL:null, sourceName:"Fabricante fixture", sourceUrl:"https://example.com/fixture",
     tankSourceUrl:"https://example.com/fixture/tank", consumptionSourceUrl:null, note:"Fixture sintética; nenhum dado real." },
 };
@@ -145,6 +145,7 @@ async function resolveFixtureRoute(page) {
 /** @param {import("playwright").Page} page @param {unknown} result */
 async function finishFixtureFuel(page, result = {ok:false,message:"Fixture: sem preço"}) {
   await page.evaluate(value => Reflect.get(window, "fixture").resolveFuel(value), result);
+  await page.getByText(/Pesquisando preços recentes de postos/).waitFor({state:"hidden"});
   await page.getByRole("status", {name:"Processando viagem"}).waitFor({state:"hidden"});
 }
 const fuelFixture = {ok:true,estimate:{averagePriceBRL:6.5,fuelType:"gasoline",sampledAt:"2026-12-15",stations:[{name:"Posto fixture",location:"Local fixture",priceBRL:6.5,sourceUrl:"https://example.com/fixture/fuel",lat:-21.5,lon:-43.5,sampledAt:"2026-12-15"}],note:"Fixture sintética; não é pesquisa real."}};
@@ -262,6 +263,7 @@ test("fixture: PDF call site sends direct and selected timing plus navigation co
   await resolveFixtureRoute(page);
   await finishFixtureFuel(page);
   await page.getByRole("button", {name:"Baixar PDF"}).click();
+  await page.waitForFunction(() => Boolean(Reflect.get(window, "fixture").pdfData));
   const pdfData = await page.evaluate(() => Reflect.get(window, "fixture").pdfData);
   const route = pdfData.route;
   assert.deepEqual(route.originCoords, {lat:-22,lon:-44});
@@ -530,7 +532,7 @@ test("fixture: official vehicle research updates personalized fields without ope
   await section.getByRole("button", {name:"Buscar dados oficiais com IA"}).click();
   await page.waitForFunction(() => Reflect.get(window, "fixture").calls.length === 1);
   assert.equal(await page.getByRole("dialog").count(), 0);
-  await page.evaluate(() => Reflect.get(window, "fixture").resolveSpecs({ok:true,specs:{vehicleName:"Yamaha NMAX 160 ABS",year:2026,fuelType:"gasoline",tankLiters:7.1,consumptionKmPerL:36,reserveLiters:1.7,sourceName:"Fabricante fixture",sourceUrl:"https://example.com/fixture",tankSourceUrl:"https://example.com/fixture/tank",consumptionSourceUrl:"https://example.com/fixture/consumption",reserveSourceUrl:"https://example.com/fixture/reserve",note:"Fixture sintética, não especificação real."}}));
+  await page.evaluate(() => Reflect.get(window, "fixture").resolveSpecs({ok:true,specs:{vehicleName:"Yamaha NMAX 160 ABS",year:2026,vehicleClass:"motorcycle",fuelType:"gasoline",tankLiters:7.1,consumptionKmPerL:36,reserveLiters:1.7,sourceName:"Fabricante fixture",sourceUrl:"https://example.com/fixture",tankSourceUrl:"https://example.com/fixture/tank",consumptionSourceUrl:"https://example.com/fixture/consumption",reserveSourceUrl:"https://example.com/fixture/reserve",note:"Fixture sintética, não especificação real."}}));
   await section.getByRole("link", {name:"Fonte do tanque"}).waitFor();
   assert.equal(await section.getByLabel("Tanque (L)").inputValue(), "7.1");
   assert.equal(await section.getByLabel("Consumo médio (km/L)").inputValue(), "36");

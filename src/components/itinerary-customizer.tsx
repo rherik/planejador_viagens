@@ -80,6 +80,8 @@ export function ItineraryCustomizer({
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [lookupSource, setLookupSource] = useState<VehicleSpecsLookup | null>(null);
   const lookupRequestId = useRef(0);
+  const latestVehicle = useRef({ vehicle, onVehicleChange });
+  useEffect(() => { latestVehicle.current = { vehicle, onVehicleChange }; }, [vehicle, onVehicleChange]);
 
   useEffect(() => {
     const requests = lookupRequestId;
@@ -108,8 +110,9 @@ export function ItineraryCustomizer({
         setLookupError(result.message);
         return;
       }
-      const updated = applyResearchedVehicleSpecs(vehicle, result.specs);
-      onVehicleChange(updated);
+      const latest = latestVehicle.current;
+      const updated = applyResearchedVehicleSpecs(latest.vehicle, result.specs);
+      latest.onVehicleChange(updated);
       setLookupSource(result.specs);
     } catch (error) {
       if (requestId === lookupRequestId.current) {
@@ -121,8 +124,12 @@ export function ItineraryCustomizer({
   };
 
   const updateNumber = (key: keyof VehicleProfile, raw: string) => {
+    ++lookupRequestId.current;
+    setLookupLoading(false);
+    setLookupSource(null);
+    setLookupError(null);
     const value = raw === "" ? Number.NaN : Number(raw);
-    onVehicleChange({ ...vehicle, [key]: value });
+    onVehicleChange({ ...vehicle, [key]: value, ...(key === "tankLiters" && !Object.is(value, vehicle.tankLiters) ? { usableLiters: Number.NaN } : {}) });
   };
 
   return (

@@ -4,7 +4,7 @@ import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "motion/
 import { DonationModal } from "@/components/donation-modal";
 import { ResearchFeedback } from "@/components/research-feedback";
 import { RouteNavigationMenu } from "@/components/route-navigation-menu";
-import { CAR_PREP, VEHICLE_PRESETS, vehiclePresetIdFor } from "@/data/vehicles";
+import { CAR_PREP } from "@/data/vehicles";
 import { prep, stops, type Kind, type Stop } from "@/data/route";
 import { DESTINATIONS } from "@/data/destinations";
 import { DestinationRecommendations } from "@/components/destination-recommendations";
@@ -17,14 +17,12 @@ import { TripRouteMap } from "@/components/trip-route-map";
 import { TripSetupDialog } from "@/components/trip-setup-dialog";
 import { calculateTripRoute, findDestinationMetrics, searchTripPlaces } from "@/lib/route-service";
 import { recalculateItinerary } from "@/lib/itinerary";
-import { downloadItineraryPdf } from "@/lib/itinerary-pdf";
-import { estimateRouteCosts, estimateTolls, type RouteCostEstimate, type VehicleProfile } from "@/lib/route-costs";
+import { estimateRouteCosts, floorSafeDistanceKm, type RouteCostEstimate, type VehicleProfile } from "@/lib/route-costs";
 import { useRouteFuelPrice } from "@/components/use-route-fuel-price";
 import { useDeviceLocation } from "@/components/use-device-location";
 import { buildNavigationLinks, type FuelKind } from "@/lib/vehicle-fuel-ai";
 import { tollEstimateForRoute } from "@/lib/route-tolls";
 import {
-  averageSpeedForVehicleClass,
   estimateTripTiming,
   restoreTripPreferences,
   serializeTripPreferences,
@@ -36,11 +34,12 @@ import {
   type TripTimingEstimate,
 } from "@/lib/trip-planning";
 import type { AIProvider, ItineraryAIOutput } from "@/lib/itinerary-ai-core";
-import { vehicleIdentityError, withVehicleIdentity } from "@/lib/vehicle-identity";
+import { vehicleIdentityError } from "@/lib/vehicle-identity";
 import { restoreManualWaypoints, serializeManualWaypoints } from "@/lib/manual-waypoints";
 
 const WAYPOINTS_STORAGE_KEY = "rota-livre.manual-waypoints.v1";
 
+const SAFETY_MARGIN_KEY = "rota-livre.safety-margin-percent.v1";
 const STORAGE_KEY = "rota-livre.trip-preferences.v1";
 const START_ID = "trip-origin";
 const DESTINATION_ID = "trip-destination";
@@ -81,6 +80,16 @@ function formatArrival(value: Date | null) {
     hour: "2-digit",
     minute: "2-digit",
   }).format(value);
+}
+
+function durationLabel(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return hours ? `${hours}h${remainder ? ` ${remainder}min` : ""}` : `${remainder} min`;
+}
+
+function directKey(start: GeoPlace, finish: GeoPlace) {
+  return JSON.stringify([start.lat, start.lon, finish.lat, finish.lon]);
 }
 
 function distanceBetween(a: GeoPlace, b: GeoPlace) {
@@ -134,6 +143,11 @@ export function TripApp() {
   const [donationOpen, setDonationOpen] = useState(false);
   const { currentLocation, locationMessage, requestDeviceLocation, clearDeviceLocation } = useDeviceLocation(hasLoadedPreferences && tripPreferences?.originMode === "device" && tripPreferences.autoUpdateLocation);
   const [route, setRoute] = useState<RouteResult | null>(null);
+  const [directRoute, setDirectRoute] = useState<{ key: string; durationSeconds: number } | null>(null);
+  const [directError, setDirectError] = useState<{ key: string; message: string } | null>(null);
+  const directRequest = useRef<{ key: string; token: number } | null>(null);
+  const directToken = useRef(0);
+  const [safetyMarginPercent, setSafetyMarginPercent] = useState(20);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
   const [destinationMetrics, setDestinationMetrics] = useState<Record<string, RouteMetric | null> | null>(null);
@@ -156,7 +170,6 @@ export function TripApp() {
   const [done, setDone] = useState<Record<string, boolean>>({});
   const [isGenerating, setIsGenerating] = useState(false);
   const [setupBusy, setSetupBusy] = useState(false);
-  const [weatherBusy, setWeatherBusy] = useState(false);
   const [aiResult, setAiResult] = useState<ItineraryAIOutput | null>(null);
   const [aiProvider, setAiProvider] = useState<AIProvider | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -174,9 +187,17 @@ export function TripApp() {
   const lastRecommendationOrigin = useRef<GeoPlace | null>(null);
 
   useEffect(() => {
-    const restored = restoreTripPreferences(window.localStorage.getItem(STORAGE_KEY));
+    let restored: TripPreferences | null = null;
+    try {
+      restored = restoreTripPreferences(window.localStorage.getItem(STORAGE_KEY));
+      setManualWaypoints(restored ? restoreManualWaypoints(window.localStorage.getItem(WAYPOINTS_STORAGE_KEY)).map((place) => ({ id: placeId(place), place })) : []);
+      const savedMargin = window.localStorage.getItem(SAFETY_MARGIN_KEY);
+      if (savedMargin !== null) {
+        const value = Number(savedMargin);
+        if (Number.isFinite(value) && value >= 0 && value <= 50) setSafetyMarginPercent(value);
+      }
+    } catch { /* Storage may be blocked by browser privacy settings. */ }
     setTripPreferences(restored);
-    setManualWaypoints(restored ? restoreManualWaypoints(window.localStorage.getItem(WAYPOINTS_STORAGE_KEY)).map((place) => ({ id: placeId(place), place })) : []);
     setSetupOpen(
       !restored ||
         !restored.destination ||
@@ -195,6 +216,10 @@ export function TripApp() {
     if (!tripPreferences) return null;
     return tripPreferences.originMode === "device" ? currentLocation : tripPreferences.origin;
   }, [tripPreferences, currentLocation]);
+  useEffect(() => {
+    if (!hasLoadedPreferences) return;
+    try { window.localStorage.setItem(SAFETY_MARGIN_KEY, String(safetyMarginPercent)); } catch { /* In-memory margin remains usable. */ }
+  }, [hasLoadedPreferences, safetyMarginPercent]);
   const destination = tripPreferences?.destination ?? null;
   const vehicle = tripPreferences?.vehicle ?? null;
   const br040CatalogEstimate = useMemo(
@@ -250,6 +275,32 @@ export function TripApp() {
     [routeViaPoints],
   );
 
+  const previousRequest = lastRouteRequest.current;
+  const stableOrigin = origin && destination && previousRequest && tripPreferences?.originMode === "device" && tripPreferences.autoUpdateLocation && previousRequest.destination.lat === destination.lat && previousRequest.destination.lon === destination.lon && previousRequest.viaKey === viaSignature && distanceBetween(previousRequest.origin, origin) < 5 ? previousRequest.origin : origin;
+  const baseKey = stableOrigin && destination ? directKey(stableOrigin, destination) : "";
+  const refreshDirectRoute = useCallback(async (start: GeoPlace, finish: GeoPlace) => {
+    const key = directKey(start, finish);
+    const token = ++directToken.current;
+    directRequest.current = { key, token };
+    setDirectError(null);
+    try {
+      const result = await calculateTripRoute({ data: { origin: start, destination: finish, viaPoints: [] } });
+      if (directRequest.current?.token !== token) return;
+      if (result.ok) setDirectRoute({ key, durationSeconds: result.route.durationSeconds });
+      else setDirectError({ key, message: "Rota direta indisponível. Recalcule para tentar novamente." });
+    } catch {
+      if (directRequest.current?.token === token) setDirectError({ key, message: "Rota direta indisponível. Recalcule para tentar novamente." });
+    } finally {
+      if (directRequest.current?.token === token) directRequest.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!stableOrigin || !destination || !baseKey || routeViaPoints.length === 0) return;
+    if (directRoute?.key === baseKey || directRequest.current?.key === baseKey || directError?.key === baseKey) return;
+    void refreshDirectRoute(stableOrigin, destination);
+  }, [stableOrigin, destination, baseKey, routeViaPoints.length, directRoute, directError, refreshDirectRoute]);
+
   const refreshRoute = useCallback(
     async (start: GeoPlace, finish: GeoPlace, viaPoints: GeoPlace[], signature: string) => {
       const requestId = ++routeRequestId.current;
@@ -262,6 +313,11 @@ export function TripApp() {
         if (requestId !== routeRequestId.current) return;
         if (result.ok) {
           setRoute({ ...result.route, signature });
+          if (viaPoints.length === 0) {
+            directRequest.current = null;
+            setDirectRoute({ key: directKey(start, finish), durationSeconds: result.route.durationSeconds });
+            setDirectError(null);
+          }
           setRouteError(null);
         } else {
           setRoute(null);
@@ -280,7 +336,14 @@ export function TripApp() {
   );
 
   useEffect(() => {
-    if (!hasLoadedPreferences || !tripPreferences || !origin || !destination || !routeSignature) return;
+    if (!hasLoadedPreferences || !tripPreferences || !origin || !destination || !routeSignature) {
+      ++routeRequestId.current;
+      directRequest.current = null;
+      lastRouteRequest.current = null;
+      setRoute(null);
+      setRouteLoading(false);
+      return;
+    }
     const previous = lastRouteRequest.current;
     const followingDevice = tripPreferences.originMode === "device" && tripPreferences.autoUpdateLocation;
     if (
@@ -404,20 +467,31 @@ export function TripApp() {
 
   const handleEditVehicle = (nextVehicle: VehicleProfile) => {
     if (!tripPreferences) return;
-    const identityChanged = nextVehicle.name !== tripPreferences.vehicle.name || nextVehicle.vehicleYear !== tripPreferences.vehicle.vehicleYear || nextVehicle.vehicleClass !== tripPreferences.vehicle.vehicleClass;
-    const updated = identityChanged ? withVehicleIdentity(tripPreferences.vehicle, { name: nextVehicle.name, vehicleYear: nextVehicle.vehicleYear }) : nextVehicle;
-    const resolved = identityChanged ? { ...updated, vehicleClass: nextVehicle.vehicleClass, fuelType: nextVehicle.fuelType } : updated;
-    if (identityChanged || !Object.is(resolved.fuelPricePerL, tripPreferences.vehicle.fuelPricePerL)) ++manualPriceRevision.current;
+    const current = tripPreferences.vehicle;
+    const identityChanged = nextVehicle.name !== current.name || !Object.is(nextVehicle.vehicleYear, current.vehicleYear) || nextVehicle.vehicleClass !== current.vehicleClass;
+    const fuelChanged = nextVehicle.fuelType !== current.fuelType;
+    let resolved = nextVehicle;
+    if (identityChanged) resolved = { ...resolved, consumptionKmPerL: Number.NaN, tankLiters: Number.NaN, usableLiters: Number.NaN };
+    if (fuelChanged) resolved = { ...resolved, consumptionKmPerL: Number.NaN, fuelPricePerL: Number.NaN, tankLiters: Number.NaN, usableLiters: Number.NaN };
+    if (identityChanged || fuelChanged || !Object.is(resolved.fuelPricePerL, current.fuelPricePerL)) ++manualPriceRevision.current;
     saveTripPreferences({ ...tripPreferences, vehicle: resolved }, false);
   };
 
-  const handleVehiclePresetChange = (presetId: "himalayan-411" | "civic-simulation") => {
-    if (!tripPreferences) return;
-    ++manualPriceRevision.current;
-    saveTripPreferences({ ...tripPreferences, vehicle: VEHICLE_PRESETS[presetId] }, false);
+  const handleVehicleClassChange = (vehicleClass: VehicleProfile["vehicleClass"]) => {
+    if (!vehicle || vehicle.vehicleClass === vehicleClass) return;
+    handleEditVehicle({ ...vehicle, vehicleClass, name: "", vehicleYear: undefined, manufactureYear: undefined });
+  };
+
+  const invalidateGeneration = () => {
+    ++generationRequestId.current;
+    setIsGenerating(false);
+    setAiResult(null);
+    setAiProvider(null);
+    setAiError(null);
   };
 
   const addWaypoint = (place: GeoPlace) => {
+    invalidateGeneration();
     const id = placeId(place);
     setManualWaypoints((current) => {
       if (current.some((waypoint) => waypoint.id === id) || current.length >= 8) return current;
@@ -425,18 +499,15 @@ export function TripApp() {
     });
     setWaypointQuery("");
     setWaypointResults([]);
-    setAiResult(null);
-    setAiProvider(null);
     setMandatoryStopIds((current) => [...new Set([...current, id])]);
   };
 
   const removeWaypoint = (id: string) => {
+    invalidateGeneration();
     setManualWaypoints((current) => current.filter((waypoint) => waypoint.id !== id));
     setMandatoryStopIds((current) => current.filter((stopId) => stopId !== id));
     setExcludedStopIds((current) => current.filter((stopId) => stopId !== id));
     if (preferredOvernightStopId === id) setPreferredOvernightStopId(null);
-    setAiResult(null);
-    setAiProvider(null);
   };
 
   const activeStopsWithKm = useMemo(() => {
@@ -463,10 +534,7 @@ export function TripApp() {
   const waypointPlaces = routeViaPoints;
 
   const lodgingInput = lodgingCostsText.trim() ? Number(lodgingCostsText.replace(",", ".")) : undefined;
-  const tollEstimate =
-    manualWaypoints.length === 0 && usesBr040Catalog && vehicle
-      ? estimateTolls(vehicle.vehicleClass)
-      : null;
+  const tollEstimate = br040CatalogEstimate;
   const routeMatchesNearbyDeviceLocation = Boolean(route && origin && destination && tripPreferences?.originMode === "device" && tripPreferences.autoUpdateLocation && lastRouteRequest.current?.signature === route.signature && lastRouteRequest.current?.viaKey === viaSignature && lastRouteRequest.current?.destination.lat === destination.lat && lastRouteRequest.current?.destination.lon === destination.lon && distanceBetween(lastRouteRequest.current.origin, origin) < 5);
   const currentRoute = route && !routeLoading && (route.signature === routeSignature || routeMatchesNearbyDeviceLocation) ? route : null;
   const distanceKm = currentRoute ? currentRoute.distanceMeters / 1000 : null;
@@ -478,32 +546,26 @@ export function TripApp() {
         vehicle,
         lodgingCostsBRL: lodgingInput,
         tolls: tollEstimate,
+        safetyMarginPercent,
       });
     } catch {
       return null;
     }
-  }, [vehicle, distanceKm, lodgingInput, tollEstimate]);
-  const routeAverageSpeed = useMemo(() => {
-    if (!vehicle || !currentRoute || currentRoute.durationSeconds <= 0 || distanceKm === null) {
-      return vehicle ? averageSpeedForVehicleClass(vehicle.vehicleClass) : 72;
-    }
-    const serviceSpeed = distanceKm / (currentRoute.durationSeconds / 3600);
-    return Math.min(averageSpeedForVehicleClass(vehicle.vehicleClass), serviceSpeed);
-  }, [vehicle, currentRoute, distanceKm]);
+  }, [vehicle, distanceKm, lodgingInput, tollEstimate, safetyMarginPercent]);
+  const directDurationSeconds = currentRoute && routeViaPoints.length === 0 ? currentRoute.durationSeconds : directRoute?.key === baseKey ? directRoute.durationSeconds : null;
   const timing: TripTimingEstimate | null = useMemo(() => {
-    if (!tripPreferences || distanceKm === null) return null;
+    if (!tripPreferences || !currentRoute) return null;
     try {
       return estimateTripTiming({
-        distanceKm,
-        averageSpeedKmH: routeAverageSpeed,
+        // Used only for planned timing when the separate direct result is pending.
+        directDurationSeconds: directDurationSeconds ?? currentRoute.durationSeconds,
+        plannedDurationSeconds: currentRoute.durationSeconds,
         departureAt: new Date(tripPreferences.departureAt),
         daylightOnly: tripPreferences.daylightOnly,
         extraMinutes: tripPreferences.extraMinutes,
       });
-    } catch {
-      return null;
-    }
-  }, [tripPreferences, distanceKm, routeAverageSpeed]);
+    } catch { return null; }
+  }, [tripPreferences, currentRoute, directDurationSeconds]);
   const checklistItems = vehicle?.vehicleClass === "car" ? CAR_PREP : prep;
   const packingItems = useMemo(
     () =>
@@ -517,15 +579,15 @@ export function TripApp() {
   );
 
   const selectRouteStop = (id: string, checked: boolean) => {
+    invalidateGeneration();
     setMandatoryStopIds((current) =>
       checked ? [...new Set([...current, id])] : current.filter((stopId) => stopId !== id),
     );
     if (checked) setExcludedStopIds((current) => current.filter((stopId) => stopId !== id));
-    setAiResult(null);
-    setAiProvider(null);
   };
 
   const excludeRouteStop = (id: string, checked: boolean) => {
+    invalidateGeneration();
     setExcludedStopIds((current) =>
       checked ? [...new Set([...current, id])] : current.filter((stopId) => stopId !== id),
     );
@@ -533,14 +595,13 @@ export function TripApp() {
       setMandatoryStopIds((current) => current.filter((stopId) => stopId !== id));
       if (preferredOvernightStopId === id) setPreferredOvernightStopId(null);
     }
-    setAiResult(null);
-    setAiProvider(null);
   };
 
   const refreshRouteManually = () => {
     if (!origin || !destination || !routeSignature) return;
     lastRouteRequest.current = { origin, destination, viaKey: viaSignature, signature: routeSignature };
     void refreshRoute(origin, destination, routeViaPoints, routeSignature);
+    if (routeViaPoints.length > 0 && directRoute?.key !== directKey(origin, destination) && directRequest.current?.key !== directKey(origin, destination)) void refreshDirectRoute(origin, destination);
   };
 
   const refreshSuggestions = () => {
@@ -550,7 +611,7 @@ export function TripApp() {
   };
 
   const handleRecalculate = async () => {
-    if (!origin || !destination || !currentRoute || !costEstimate || !timing) {
+    if (!origin || !destination || !currentRoute || !costEstimate || !timing || directDurationSeconds === null) {
       setAiError("Calcule uma rota válida antes de pedir à IA para organizá-la.");
       return;
     }
@@ -605,20 +666,31 @@ export function TripApp() {
   };
 
   const handleDownloadPdf = () => {
-    if (!vehicle || !costEstimate || !currentRoute || !origin || !destination || !tripPreferences || !timing) return;
+    if (!vehicle || !costEstimate || !currentRoute || !origin || !destination || !tripPreferences || !timing || directDurationSeconds === null) return;
     const pdfStops = activeStopsWithKm.map((stop) =>
       stop.km > 0 ? `${stop.name} · km ${stop.km.toLocaleString("pt-BR")}` : stop.name,
     );
-    downloadItineraryPdf({
+    void import("@/lib/itinerary-pdf").then(({ downloadItineraryPdf }) => downloadItineraryPdf({
       generatedAt: new Date().toLocaleDateString("pt-BR"),
       planLabel: tripPreferences.daylightOnly ? "Somente durante o dia" : "Horário flexível",
       route: {
         origin: origin.label,
         destination: destination.label,
+        originCoords: { lat: origin.lat, lon: origin.lon },
+        destinationCoords: { lat: destination.lat, lon: destination.lon },
+        waypoints: routeViaPoints,
         departureAt: tripPreferences.departureAt,
         minimumArrivalAt: timing.minimumArrivalAt.toISOString(),
         plannedArrivalAt: timing.plannedArrivalAt.toISOString(),
         daylightOnly: tripPreferences.daylightOnly,
+      },
+      timing: {
+        baseArrivalAt: timing.minimumArrivalAt.toISOString(),
+        baseDrivingMinutes: timing.minimumTravelMinutes,
+        selectedRouteDrivingMinutes: timing.drivingMinutes,
+        restMinutes: timing.restMinutes,
+        marginMinutes: timing.marginMinutes,
+        daylightWaitMinutes: timing.daylightWaitingMinutes,
       },
       vehicle,
       costs: costEstimate,
@@ -630,7 +702,7 @@ export function TripApp() {
         ...(aiResult?.warnings ?? []),
         ...(tollEstimate ? [] : ["Pedágios não verificados para esta rota e excluídos do total."]),
       ],
-    });
+    })).catch(() => setAiError("Não foi possível gerar o PDF. Tente novamente."));
   };
 
   const routeLabel = origin && destination ? `${origin.label} → ${destination.label}` : "Nova viagem";
@@ -638,8 +710,7 @@ export function TripApp() {
     () => origin && destination ? buildNavigationLinks(origin, destination, routeViaPoints) : null,
     [origin, destination, routeViaPoints],
   );
-  const vehiclePresetId = vehicle ? vehiclePresetIdFor(vehicle) : "himalayan-411";
-  const canRecalculate = Boolean(currentRoute && costEstimate && timing && vehicle);
+  const canRecalculate = Boolean(currentRoute && costEstimate && timing && vehicle && directDurationSeconds !== null);
 
   const routeSearch = async (query: string) => {
     setWaypointSearching(true);
@@ -668,7 +739,7 @@ export function TripApp() {
     />
   );
 
-  const busyMessage = setupBusy ? "Buscando dados da viagem…" : routeLoading ? "Calculando o percurso…" : waypointSearching ? "Buscando paradas…" : isGenerating ? "Organizando o roteiro…" : fuelPriceLoading ? "Pesquisando preços de combustível…" : destinationMetricsLoading ? "Atualizando recomendações…" : weatherBusy ? "Consultando a previsão meteorológica…" : null;
+  const busyMessage = setupBusy ? "Buscando dados da viagem…" : routeLoading ? "Calculando o percurso…" : waypointSearching ? "Buscando paradas…" : isGenerating ? "Organizando o roteiro…" : null;
   useEffect(() => {
     if (busyMessage) busyOverlayRef.current?.focus();
   }, [busyMessage]);
@@ -680,7 +751,7 @@ export function TripApp() {
         origin={origin}
         destination={destination}
         vehicle={vehicle}
-        timing={timing}
+        timing={directDurationSeconds === null ? null : timing}
         departureAt={tripPreferences?.departureAt ?? null}
         daylightOnly={tripPreferences?.daylightOnly ?? true}
         autoLocation={tripPreferences?.originMode === "device" && tripPreferences.autoUpdateLocation}
@@ -733,12 +804,14 @@ export function TripApp() {
             {currentRoute && timing ? (
               <div className="absolute bottom-3 left-3 right-3 grid grid-cols-2 gap-2 sm:left-auto sm:w-[22rem]">
                 <div className="rounded-xl border border-line bg-bg p-3">
-                  <p className="text-xs text-muted">Chegada mínima</p>
-                  <p className="mt-1 font-display text-lg">{formatArrival(timing.minimumArrivalAt)}</p>
+                  <p className="text-xs text-muted">Chegada sem paradas</p>
+                  <p className="mt-1 font-display text-lg">{directDurationSeconds === null ? (directError?.key === baseKey ? "Rota direta indisponível" : "Calculando…") : formatArrival(timing.minimumArrivalAt)}</p>
+                  {directDurationSeconds !== null ? <p className="text-xs text-muted">Rota direta · {durationLabel(timing.minimumTravelMinutes)} sem pausas</p> : null}
                 </div>
                 <div className="rounded-xl border border-line bg-bg p-3">
                   <p className="text-xs text-muted">Com sua margem</p>
                   <p className="mt-1 font-display text-lg">{formatArrival(timing.plannedArrivalAt)}</p>
+                  <p className="text-xs text-muted">{durationLabel(timing.drivingMinutes)} de rota · pausas, margem e janela diurna</p>
                 </div>
               </div>
             ) : null}
@@ -754,7 +827,7 @@ export function TripApp() {
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">Rota e paradas</p>
                 <h2 className="mt-1 font-display text-3xl">Faça o caminho caber no seu dia</h2>
                 <p className="mt-2 max-w-2xl text-sm text-muted">
-                  A chegada mínima considera distância rodoviária, ritmo estimado e pausas curtas. A janela diurna é uma aproximação de 06h a 18h.
+                  A chegada sem paradas usa a estimativa da rota direta do OSRM. A rota escolhida acrescenta desvios, pausas e margem. O OSRM não informa o limite legal de velocidade de cada trecho; a janela diurna é aproximada (06h a 18h).
                 </p>
               </div>
               <button type="button" onClick={refreshRouteManually} disabled={routeLoading} className="min-h-11 rounded-full border border-line px-4 text-sm hover:border-primary disabled:opacity-50">
@@ -763,12 +836,12 @@ export function TripApp() {
             </div>
             <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Stat label="Distância rodoviária" value={currentRoute ? `${Math.round(currentRoute.distanceMeters / 1000).toLocaleString("pt-BR")} km` : "—"} hint={currentRoute ? "Rota por ruas e rodovias" : "Aguardando cálculo"} />
-              <Stat label="Combustível" value={costEstimate ? money(costEstimate.fuelCostBRL) : "—"} hint={costEstimate ? `${costEstimate.fuelLiters.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} L · ${costEstimate.refuelStops} abastecimentos` : "Complete os dados do veículo"} />
+              <Stat label="Combustível" value={costEstimate ? money(costEstimate.fuelCostBRL) : "—"} hint={costEstimate ? `${costEstimate.fuelLiters.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} L${costEstimate.reserveKnown ? ` · ${costEstimate.refuelStops} abastecimentos estimados` : " · reserva a informar"}` : "Complete os dados do veículo"} />
               <Stat label="Pedágios" value={costEstimate?.tollCostBRL === null ? "Não informado" : costEstimate ? money(costEstimate.tollCostBRL!) : "—"} hint={tollEstimate ? `${tollEstimate.chargedPlazaCount}/${tollEstimate.plazaCount} cobranças · tarifa base BR-040` : "Sem tarifa verificada para esta rota"} />
               <Stat label="Total conhecido" value={costEstimate ? money(costEstimate.totalKnownCostBRL) : "—"} hint={costEstimate?.tollCostBRL === null ? "Não inclui pedágios sem tarifa verificada" : costEstimate?.lodgingCostProvided ? "Combustível + pedágio + estadia informada" : "Hospedagem não informada; fora do total"} />
             </div>
             <div className="mt-6">
-              <WeatherPanel origin={routeMatchesNearbyDeviceLocation && lastRouteRequest.current ? lastRouteRequest.current.origin : origin} destination={destination} viaPoints={routeViaPoints} geometry={currentRoute?.geometry ?? null} departureAt={tripPreferences?.departureAt ?? null} durationMinutes={timing && tripPreferences ? Math.max(1, Math.round((timing.minimumArrivalAt.getTime() - Date.parse(tripPreferences.departureAt)) / 60_000)) : null} distanceKm={distanceKm} enabled={Boolean(currentRoute)} onBusyChange={setWeatherBusy} />
+              <WeatherPanel origin={routeMatchesNearbyDeviceLocation && lastRouteRequest.current ? lastRouteRequest.current.origin : origin} destination={destination} viaPoints={routeViaPoints} geometry={currentRoute?.geometry ?? null} departureAt={tripPreferences?.departureAt ?? null} durationMinutes={timing && tripPreferences ? Math.max(1, Math.round((timing.plannedArrivalAt.getTime() - Date.parse(tripPreferences.departureAt)) / 60_000)) : null} distanceKm={distanceKm} enabled={Boolean(currentRoute)} />
             </div>
 
             <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(300px,0.85fr)]">
@@ -865,23 +938,23 @@ export function TripApp() {
             onToggleMandatoryStop={selectRouteStop}
             onToggleExcludedStop={excludeRouteStop}
             preferredOvernightStopId={preferredOvernightStopId}
-            onOvernightChange={setPreferredOvernightStopId}
-            vehiclePresetId={vehiclePresetId}
+            onOvernightChange={(id) => { invalidateGeneration(); setPreferredOvernightStopId(id); }}
             vehicle={vehicle!}
-            onVehiclePresetChange={handleVehiclePresetChange}
+            onVehicleClassChange={handleVehicleClassChange}
             onVehicleChange={handleEditVehicle}
-            onEditVehicleDetails={() => setSetupOpen(true)}
+            safetyMarginPercent={safetyMarginPercent}
+            onSafetyMarginChange={(value) => { if (Number.isFinite(value) && value >= 0 && value <= 50) setSafetyMarginPercent(value); }}
             lodgingCostsText={lodgingCostsText}
             onLodgingCostsChange={(value) => setLodgingCostsText(value)}
             packingText={packingText}
-            onPackingTextChange={(value) => { setPackingText(value); setAiResult(null); }}
+            onPackingTextChange={(value) => { setPackingText(value); invalidateGeneration(); }}
             preferences={preferencesText}
-            onPreferencesChange={(value) => { setPreferencesText(value); setAiResult(null); }}
+            onPreferencesChange={(value) => { setPreferencesText(value); invalidateGeneration(); }}
             isGenerating={isGenerating}
             aiResult={aiResult}
             aiProvider={aiProvider}
             aiError={aiError}
-            canDownloadPdf={Boolean(costEstimate && currentRoute && timing)}
+            canDownloadPdf={canRecalculate}
             canRecalculate={Boolean(canRecalculate)}
             onRecalculate={handleRecalculate}
             onDownloadPdf={handleDownloadPdf}
@@ -893,10 +966,10 @@ export function TripApp() {
             <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-2">
               <div>
                 <h2 className="font-display text-2xl">Estimativa do veículo</h2>
-                {vehicle ? <p className="mt-2 text-sm text-muted">{vehicle.name}{vehicle.vehicleYear ? ` · ${vehicle.vehicleYear}` : ""} · {Number.isFinite(vehicle.consumptionKmPerL) ? `${vehicle.consumptionKmPerL} km/L` : "consumo a informar"} · {Number.isFinite(vehicle.tankLiters) ? `tanque ${vehicle.tankLiters} L` : "tanque a informar"} · {money(vehicle.fuelPricePerL)}/L.</p> : null}
+                {vehicle ? <p className="mt-2 text-sm text-muted">{vehicle.name}{vehicle.vehicleYear ? ` · ${vehicle.vehicleYear}` : ""} · {Number.isFinite(vehicle.consumptionKmPerL) ? `${vehicle.consumptionKmPerL} km/L` : "consumo a informar"} · {Number.isFinite(vehicle.tankLiters) ? `tanque ${vehicle.tankLiters} L` : "tanque a informar"} · {Number.isFinite(vehicle.fuelPricePerL) ? `${money(vehicle.fuelPricePerL)}/L` : "preço a informar"}.</p> : null}
                 <p className="mt-2 text-xs text-muted">Preço de planejamento editável. {fuelPriceLookup ? "A pesquisa é uma referência, não é preço ao vivo; confirme no posto." : "Sem preço verificado para a rota atual; o cálculo usa o valor manual/de referência anterior."}</p>
                 <ResearchFeedback state={fuelPriceLoading ? "loading" : fuelPriceMessage ? "error" : fuelPriceLookup ? "success" : null}>
-                  {fuelPriceLoading ? <p>Pesquisando preços recentes de postos no corredor da rota… Aguarde o término da pesquisa.</p> : null}
+                  {fuelPriceLoading ? <p>Pesquisando preços recentes de postos no corredor da rota… Você pode continuar editando.</p> : null}
                   {fuelPriceMessage ? <p>{fuelPriceMessage}</p> : null}
                   {fuelPriceLookup ? <>
                     <p>Média pesquisada: {money(fuelPriceLookup.averagePriceBRL)}/L · {fuelPriceLookup.stations.length} posto(s) · referência {fuelPriceLookup.sampledAt}. {fuelPriceLookup.note}</p>
@@ -909,13 +982,19 @@ export function TripApp() {
                 {costEstimate ? (
                   <ul className="mt-4 space-y-2 text-sm">
                     <li>Combustível: {costEstimate.fuelLiters.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} L · {money(costEstimate.fuelCostBRL)}.</li>
-                    <li>Autonomia inicial: {costEstimate.rangeKm.toLocaleString("pt-BR")} km; abastecimentos estimados: {costEstimate.refuelStops}.</li>
+                    <li>Autonomia teórica com tanque cheio: {costEstimate.rangeKm.toLocaleString("pt-BR")} km.</li>
+                    {costEstimate.reserveKnown ? <>
+                      <li>Até a reserva: {costEstimate.rangeBeforeReserveKm.toLocaleString("pt-BR")} km · reserva de {costEstimate.reserveLiters.toLocaleString("pt-BR")} L.</li>
+                      <li>Planeje abastecer antes de {floorSafeDistanceKm(costEstimate.safeRangeKm).toLocaleString("pt-BR")} km · margem de {costEstimate.safetyMarginPercent}% · {costEstimate.refuelStops} paradas estimadas.</li>
+                      <li>Mínimo a comprar no percurso, saindo com tanque cheio: {costEstimate.minimumRoutePurchaseLiters.toLocaleString("pt-BR", {maximumFractionDigits: 2})} L.</li>
+                    </> : <li className="text-caution">Reserva não informada. Confirme o volume utilizável para calcular um marco de abastecimento confiável.</li>}
+                    <li className="text-xs text-muted">Os marcos são limites estimados, não postos verificados. Confirme postos abertos, acessíveis e com combustível compatível.</li>
                     <li>Pedágios: {costEstimate.tollCostBRL === null ? "sem tarifa verificada; fora do total" : `${costEstimate.tollPlazaCount} praças · ${costEstimate.chargedTollCount} cobranças · ${money(costEstimate.tollCostBRL)}`}.</li>
                     <li>Total conhecido: {money(costEstimate.totalKnownCostBRL)}{costEstimate.lodgingCostProvided ? " com hospedagem informada" : "; hospedagem não informada e excluída"}.</li>
                   </ul>
                 ) : <p className="mt-3 text-sm text-caution">Informe consumo, tanque, combustível utilizável e preço por litro válidos.</p>}
                 {vehicle?.name.includes("Civic") ? <p className="mt-3 text-xs text-muted">Valores iniciais são referências editáveis; confira as fontes retornadas para o ano, motor e combustível do seu veículo.</p> : null}
-                {route && timing ? <p className="mt-3 text-xs text-muted">Média de planejamento: {routeAverageSpeed.toLocaleString("pt-BR")} km/h; pausas de 15 minutos a cada 2 horas. Estimativa, não garantia de chegada.</p> : null}
+                {route && timing ? <p className="mt-3 text-xs text-muted">Rota escolhida: {durationLabel(timing.drivingMinutes)} de direção estimada pelo OSRM; pausas de 15 minutos a cada 2 horas. Estimativa, não garantia de chegada.</p> : null}
               </div>
               <div>
                 <h2 className="font-display text-2xl">Antes de sair</h2>
