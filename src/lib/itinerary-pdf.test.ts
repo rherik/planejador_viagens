@@ -1,3 +1,4 @@
+import { calculateBudget, emptyBudget } from "./trip-budget.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createItineraryPdf, formatItineraryPdfLines, itineraryPdfFilename, type ItineraryPdfData } from "./itinerary-pdf.ts";
@@ -235,4 +236,22 @@ test("PDF reports unknown tolls as unavailable instead of R$ 0", () => {
   assert.match(text, /pedágios.*não informados/i);
   assert.match(text, /fora do total/i);
   assert.doesNotMatch(text, /Pedágios: R\$\s*0,00/);
+});
+
+
+test("PDF includes budget with categories, manual override and partial-total warning", () => {
+  const data = pdfFixture();
+  const draft = emptyBudget();
+  draft.amounts.fuel = "100"; draft.amounts.lodging = "60"; draft.amounts.food = "20"; draft.travelers = 2;
+  data.budget = calculateBudget(draft, data.costs);
+  data.stops = ["Parada teste — Pernoite, Comida"];
+  const text = formatItineraryPdfLines(data).join("\n");
+  assert.match(text, /ORÇAMENTO INTELIGENTE/);
+  assert.match(text, /Combustível: R\$\s*100,00 \(informado\)/);
+  assert.match(text, /Total conhecido do orçamento: R\$\s*180,00/);
+  assert.match(text, /Por viajante \(2\): R\$\s*90,00/);
+  assert.match(text, /Total parcial. Não inclui: Pedágios/);
+  assert.match(text, /Pernoite, Comida/);
+  const doc = createItineraryPdf(data);
+  assert.ok(doc.internal.getNumberOfPages() >= 1);
 });

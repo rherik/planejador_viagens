@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ConsultarLocaisRouteImport } from './routes/consultar-locais'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -17,30 +18,37 @@ const IndexRoute = IndexRouteImport.update({
   getParentRoute: () => rootRouteImport,
 } as any)
 
+const ConsultarLocaisRoute = ConsultarLocaisRouteImport.update({ id: "/consultar-locais", path: "/consultar-locais", getParentRoute: () => rootRouteImport } as any)
+
 export interface FileRoutesByFullPath {
+  '/consultar-locais': typeof ConsultarLocaisRoute
   '/': typeof IndexRoute
 }
 export interface FileRoutesByTo {
+  '/consultar-locais': typeof ConsultarLocaisRoute
   '/': typeof IndexRoute
 }
 export interface FileRoutesById {
+  '/consultar-locais': typeof ConsultarLocaisRoute
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/consultar-locais'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/consultar-locais'
+  id: '__root__' | '/' | '/consultar-locais'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
+  ConsultarLocaisRoute: typeof ConsultarLocaisRoute
   IndexRoute: typeof IndexRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/consultar-locais': { id: '/consultar-locais'; path: '/consultar-locais'; fullPath: '/consultar-locais'; preLoaderRoute: typeof ConsultarLocaisRouteImport; parentRoute: typeof rootRouteImport }
     '/': {
       id: '/'
       path: '/'
@@ -52,6 +60,7 @@ declare module '@tanstack/react-router' {
 }
 
 const rootRouteChildren: RootRouteChildren = {
+  ConsultarLocaisRoute: ConsultarLocaisRoute,
   IndexRoute: IndexRoute,
 }
 export const routeTree = rootRouteImport

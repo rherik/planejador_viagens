@@ -1,3 +1,4 @@
+import { VehicleNameSuggestions } from "@/components/vehicle-name-suggestions";
 import { Download, Sparkles, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ResearchFeedback } from "@/components/research-feedback";
@@ -175,6 +176,7 @@ export function ItineraryCustomizer({
                 onChange={(event) => onVehicleChange({ ...vehicle, name: event.currentTarget.value })}
               />
             </label>
+            <VehicleNameSuggestions value={vehicle.name} vehicleClass={vehicle.vehicleClass} onSelect={name => onVehicleChange({ ...vehicle, name })} />
             <div className="mt-3 grid grid-cols-2 gap-3">
               <label className={labelClass}>Ano do modelo
                 <input className={`${fieldClass} mt-1`} type="number" min="1950" max="2035" step="1" placeholder="Ex.: 2026" value={Number.isFinite(vehicle.vehicleYear) ? vehicle.vehicleYear : ""} onChange={(event) => updateNumber("vehicleYear", event.currentTarget.value)} />
@@ -183,10 +185,10 @@ export function ItineraryCustomizer({
                 <input className={`${fieldClass} mt-1`} type="number" min="1950" max="2035" step="1" placeholder="Ex.: 2025" value={Number.isFinite(vehicle.manufactureYear) ? vehicle.manufactureYear : ""} onChange={(event) => onVehicleChange({ ...vehicle, manufactureYear: event.currentTarget.value === "" ? undefined : Number(event.currentTarget.value) })} />
               </label>
             </div>
-            <p className="mt-2 text-xs text-muted">Ano do modelo é usado na busca oficial. Ao trocar nome, classe ou ano, consumo e tanque antigos são limpos para evitar previsões de outro veículo.</p>
+            <p className="mt-2 text-xs text-muted">Confira versão, ano e combustível antes de confirmar. A pesquisa preenche os campos encontrados; limite de 2 consultas por hora e 5 em 24 horas.</p>
             {identityError ? <p className="mt-2 text-sm text-caution" role="alert">{identityError}</p> : null}
             <button type="button" onClick={() => void lookupVehicle()} disabled={lookupLoading || !!identityError} className="mt-2 min-h-11 rounded-full border border-primary px-4 text-xs text-primary disabled:opacity-50">
-              {lookupLoading ? "Pesquisando fontes oficiais…" : lookupError ? "Tentar novamente — dados oficiais" : "Buscar dados oficiais com IA"}
+              {lookupLoading ? "Pesquisando especificações…" : lookupError ? "Tentar novamente — preencher dados" : "Confirmar veículo e preencher dados"}
             </button>
             <ResearchFeedback state={lookupLoading ? "loading" : lookupError ? "error" : lookupSource ? "success" : null}>
               {lookupLoading ? <p>Conferindo modelo, ano, combustível e fontes oficiais…</p> : null}

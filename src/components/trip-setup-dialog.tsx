@@ -1,3 +1,4 @@
+import { VehicleNameSuggestions } from "@/components/vehicle-name-suggestions";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "motion/react";
@@ -394,6 +395,7 @@ export function TripSetupDialog({
                 <input className={fieldClass} value={vehicle.name} maxLength={80} placeholder="Ex.: Yamaha NMAX 160 ABS" onChange={(event) => updateIdentity(event.currentTarget.value, vehicleYear)} />
                 <span className="mt-1 block text-xs text-muted">Informe o nome comercial completo, sem ano. A versão/motor ajuda a identificar tanque e consumo corretos.</span>
               </label>
+              <VehicleNameSuggestions value={vehicle.name} vehicleClass={vehicleClass} onSelect={name => updateIdentity(name, vehicleYear)} />
               <div className="grid grid-cols-2 gap-3">
                 <label className={labelClass}>
                   Ano do modelo
@@ -404,10 +406,10 @@ export function TripSetupDialog({
                   <input className={fieldClass} type="number" min="1950" max="2035" step="1" placeholder="Ex.: 2025" value={manufactureYearText} onChange={(event) => setManufactureYearText(event.currentTarget.value)} />
                 </label>
               </div>
-              <p className="text-xs text-muted">A busca oficial usa o ano do modelo; fabricação é somente uma referência para conferência.</p>
+              <p className="text-xs text-muted">Confira modelo, versão, ano e combustível antes de confirmar. A pesquisa preenche os campos encontrados; limite de 2 consultas por hora e 5 em 24 horas.</p>
               {identityError ? <p className="text-sm text-caution" role="alert">{identityError}</p> : null}
               <button type="button" onClick={() => void lookupSpecs()} disabled={vehicleLookupLoading || !!identityError} className="min-h-11 rounded-full border border-primary px-4 text-sm text-primary disabled:opacity-50">
-                {vehicleLookupLoading ? "Pesquisando fontes oficiais…" : vehicleLookupError ? "Tentar novamente — dados oficiais" : "Buscar dados oficiais com IA"}
+                {vehicleLookupLoading ? "Pesquisando especificações…" : vehicleLookupError ? "Tentar novamente — preencher dados" : "Confirmar veículo e preencher dados"}
               </button>
               <ResearchFeedback state={vehicleLookupLoading ? "loading" : vehicleLookupError ? "error" : vehicleLookupSource ? "success" : null}>
                 {vehicleLookupLoading ? <p>Conferindo fabricante e fontes oficiais para o ano e combustível escolhidos…</p> : null}
@@ -446,23 +448,23 @@ export function TripSetupDialog({
               <div className="grid grid-cols-2 gap-3">
                 <label className={labelClass}>
                   Consumo (km/L) <span className="text-red-500">*</span>
-                  <input className={fieldClass} type="number" min="0.1" max="100" step="0.1" value={Number.isFinite(vehicle.consumptionKmPerL) ? vehicle.consumptionKmPerL : ""} onChange={(event) => setVehicle({ ...vehicle, consumptionKmPerL: Number(event.currentTarget.value) })} />
+                  <input className={fieldClass} type="number" min="0.1" max="100" step="0.1" value={Number.isFinite(vehicle.consumptionKmPerL) ? vehicle.consumptionKmPerL : ""} onChange={(event) => { ++vehicleRequestId.current; setVehicleLookupLoading(false); setVehicleLookupSource(null); setVehicle({...vehicle, consumptionKmPerL: Number(event.currentTarget.value) }); }} />
                 </label>
                 <label className={labelClass}>
                   Preço manual/L (R$) <span className="text-red-500">*</span>
-                  <input className={fieldClass} type="number" min="0.01" max="1000" step="0.01" value={Number.isFinite(vehicle.fuelPricePerL) ? vehicle.fuelPricePerL : ""} onChange={(event) => setVehicle({ ...vehicle, fuelPricePerL: event.currentTarget.value === "" ? Number.NaN : Number(event.currentTarget.value) })} />
+                  <input className={fieldClass} type="number" min="0.01" max="1000" step="0.01" value={Number.isFinite(vehicle.fuelPricePerL) ? vehicle.fuelPricePerL : ""} onChange={(event) => { ++vehicleRequestId.current; setVehicleLookupLoading(false); setVehicleLookupSource(null); setVehicle({...vehicle, fuelPricePerL: event.currentTarget.value === "" ? Number.NaN : Number(event.currentTarget.value) }); }} />
                 </label>
                 <label className={labelClass}>
                   Tanque (L) <span className="text-red-500">*</span>
-                  <input className={fieldClass} type="number" min="1" max="500" step="0.1" value={Number.isFinite(vehicle.tankLiters) ? vehicle.tankLiters : ""} onChange={(event) => setVehicle({ ...vehicle, tankLiters: event.currentTarget.valueAsNumber, usableLiters: Number.NaN })} />
+                  <input className={fieldClass} type="number" min="1" max="500" step="0.1" value={Number.isFinite(vehicle.tankLiters) ? vehicle.tankLiters : ""} onChange={(event) => { ++vehicleRequestId.current; setVehicleLookupLoading(false); setVehicleLookupSource(null); setVehicle({...vehicle, tankLiters: event.currentTarget.valueAsNumber, usableLiters: Number.NaN }); }} />
                 </label>
                 <label className={labelClass}>
                   Combustível utilizável (L) <span className="text-muted">(opcional)</span>
-                  <input className={fieldClass} type="number" min="0.1" max={Number.isFinite(vehicle.tankLiters) ? vehicle.tankLiters : undefined} step="0.1" value={Number.isFinite(vehicle.usableLiters) ? vehicle.usableLiters : ""} onChange={(event) => setVehicle({ ...vehicle, usableLiters: Number(event.currentTarget.value) })} />
+                  <input className={fieldClass} type="number" min="0.1" max={Number.isFinite(vehicle.tankLiters) ? vehicle.tankLiters : undefined} step="0.1" value={Number.isFinite(vehicle.usableLiters) ? vehicle.usableLiters : ""} onChange={(event) => { ++vehicleRequestId.current; setVehicleLookupLoading(false); setVehicleLookupSource(null); setVehicle({...vehicle, usableLiters: Number(event.currentTarget.value) }); }} />
                 </label>
               </div>
               <p className="text-xs text-muted">
-                Valores iniciais são referências editáveis; confira as fontes retornadas. Após calcular a rota, pesquisamos o preço automaticamente. Se a pesquisa falhar, mantemos o preço manual.
+                Valores iniciais são referências editáveis; confira as fontes retornadas. Após calcular a rota, você pode solicitar uma pesquisa de preços. Se a pesquisa falhar, mantemos o preço manual.
               </p>
 
               <h3 className="pt-2 font-medium">Seu ritmo</h3>

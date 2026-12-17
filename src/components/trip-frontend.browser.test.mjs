@@ -68,7 +68,7 @@ const specsFixture = {
 
 test("fixture: ignore vehicle response after model changes", async t => {
   const page = await setup(t);
-  await page.getByRole("button", {name:"Buscar dados oficiais com IA"}).click();
+  await page.getByRole("button", {name:"Confirmar veículo e preencher dados"}).click();
   await page.getByLabel("Marca, modelo e versão").fill("Novo modelo manual");
   await page.evaluate(result => Reflect.get(window, "fixture").resolveSpecs(result), specsFixture);
   await page.waitForTimeout(200);
@@ -80,7 +80,7 @@ test("fixture: ignore vehicle response after model changes", async t => {
 test("fixture: partial official data retains manual consumption and explains missing fields", async t => {
   const page = await setup(t);
   await page.getByLabel(/^Consumo \(km\/L\)/).fill("27");
-  await page.getByRole("button", {name:"Buscar dados oficiais com IA"}).click();
+  await page.getByRole("button", {name:"Confirmar veículo e preencher dados"}).click();
   assert.equal(await page.evaluate(() => Reflect.get(window, "fixture").calls[0].fuelType), "gasoline");
   const activeName = await page.getByLabel("Marca, modelo e versão").inputValue();
   await page.evaluate(result => Reflect.get(window, "fixture").resolveSpecs(result), { ...specsFixture, specs: { ...specsFixture.specs, vehicleName: activeName } });
@@ -92,7 +92,7 @@ test("fixture: partial official data retains manual consumption and explains mis
 
 test("fixture: partial official tank data clears incompatible old usable volume", async t => {
   const page = await setup(t);
-  await page.getByRole("button", {name:"Buscar dados oficiais com IA"}).click();
+  await page.getByRole("button", {name:"Confirmar veículo e preencher dados"}).click();
   const activeName = await page.getByLabel("Marca, modelo e versão").inputValue();
   await page.evaluate(result => Reflect.get(window, "fixture").resolveSpecs(result), { ...specsFixture, specs: { ...specsFixture.specs, vehicleName: activeName } });
   await page.getByText("Dados encontrados:", {exact:false}).waitFor();
@@ -127,9 +127,9 @@ test("fixture: fractional and empty years disable research", async t => {
   const page = await setup(t);
   const year = page.getByLabel("Ano do modelo");
   await year.fill("2022.5");
-  assert.equal(await page.getByRole("button", {name:"Buscar dados oficiais com IA"}).isDisabled(), true);
+  assert.equal(await page.getByRole("button", {name:"Confirmar veículo e preencher dados"}).isDisabled(), true);
   await year.fill("");
-  assert.equal(await page.getByRole("button", {name:"Buscar dados oficiais com IA"}).isDisabled(), true);
+  assert.equal(await page.getByRole("button", {name:"Confirmar veículo e preencher dados"}).isDisabled(), true);
 });
 
 /** @param {import("playwright").Page} page */
@@ -140,6 +140,7 @@ async function resolveFixtureRoute(page) {
     Reflect.get(window, "fixture").geometry = geometry;
     Reflect.get(window, "fixture").resolveRoute({ok:true,route:{distanceMeters:150000,durationSeconds:8000,legs:[{distanceMeters:150000,durationSeconds:8000}],geometry}});
   });
+  await page.getByRole("button", {name:"Pesquisar preços de combustível",exact:true}).click();
   await page.waitForFunction(() => Reflect.get(window, "fixture").fuelCalls.length > 0);
 }
 /** @param {import("playwright").Page} page @param {unknown} result */
@@ -529,7 +530,7 @@ test("fixture: official vehicle research updates personalized fields without ope
   const section = page.locator("#customize-route");
   await section.getByLabel("Marca, modelo e versão").fill("Yamaha NMAX 160 ABS");
   await section.getByLabel("Ano do modelo").fill("2026");
-  await section.getByRole("button", {name:"Buscar dados oficiais com IA"}).click();
+  await section.getByRole("button", {name:"Confirmar veículo e preencher dados"}).click();
   await page.waitForFunction(() => Reflect.get(window, "fixture").calls.length === 1);
   assert.equal(await page.getByRole("dialog").count(), 0);
   await page.evaluate(() => Reflect.get(window, "fixture").resolveSpecs({ok:true,specs:{vehicleName:"Yamaha NMAX 160 ABS",year:2026,vehicleClass:"motorcycle",fuelType:"gasoline",tankLiters:7.1,consumptionKmPerL:36,reserveLiters:1.7,sourceName:"Fabricante fixture",sourceUrl:"https://example.com/fixture",tankSourceUrl:"https://example.com/fixture/tank",consumptionSourceUrl:"https://example.com/fixture/consumption",reserveSourceUrl:"https://example.com/fixture/reserve",note:"Fixture sintética, não especificação real."}}));
@@ -548,7 +549,7 @@ test("fixture: failed personalized research keeps editable fields and a local er
   await resolveFixtureRoute(page);
   await finishFixtureFuel(page);
   const section = page.locator("#customize-route");
-  await section.getByRole("button", {name:"Buscar dados oficiais com IA"}).click();
+  await section.getByRole("button", {name:"Confirmar veículo e preencher dados"}).click();
   await page.waitForFunction(() => Reflect.get(window, "fixture").calls.length === 1);
   await page.evaluate(() => Reflect.get(window, "fixture").resolveSpecs({ok:false,message:"Não encontramos dados oficiais para essa versão."}));
   await section.getByText("Não encontramos dados oficiais", {exact:false}).waitFor();
@@ -586,4 +587,32 @@ test("fixture: browser location resolves real label and preserves GPS coordinate
   assert.match(await page.getByRole("banner").innerText(), /Cidade GPS fixture/);
   const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('rota-livre.trip-preferences.v1') ?? 'null'));
   assert.equal(persisted.origin, null, "Device GPS must not persist");
+});
+
+test("fixture: categories persist and filter; budget is included in exported data", async t => {
+  const page = await setup(t, {width:1280,height:900}, "app", "reduce", [{label:"Parada de teste",lat:-21.5,lon:-43.5}]);
+  // Resolve both the direct route and the selected itinerary requests, whatever their order.
+  await page.waitForFunction(() => Reflect.get(window, "fixture").routeCalls.length >= 2);
+  await page.evaluate(() => {
+    const f = Reflect.get(window, "fixture");
+    f.routeCalls.forEach((/** @type {{viaPoints:unknown[]}} */ call, /** @type {number} */ index) => f.routeResolvers[index]({ok:true,route:{distanceMeters:200000,durationSeconds:10000,legs:call.viaPoints.length ? [{distanceMeters:100000,durationSeconds:5000},{distanceMeters:100000,durationSeconds:5000}] : [{distanceMeters:200000,durationSeconds:10000}],geometry:[{lat:-22,lon:-44},{lat:-21,lon:-43}]}}));
+  });
+  const tags = page.getByRole("group", {name:"Categorias de Parada de teste"});
+  await tags.getByRole("button", {name:"Pernoite"}).click();
+  await tags.getByRole("button", {name:"Comida"}).click();
+  assert.equal(await tags.getByRole("button", {name:/Pernoite/}).getAttribute("aria-pressed"), "true");
+  await page.getByRole("button", {name:"Pernoite",exact:true}).click();
+  assert.equal(await tags.count(), 1);
+  const panel = page.getByRole("region", {name:"Orçamento inteligente"});
+  await panel.getByLabel("Combustível (R$)").fill("100");
+  await panel.getByLabel("Hospedagem (R$)").fill("60");
+  await panel.getByLabel("Alimentação (R$)").fill("20");
+  await panel.getByLabel("Viajantes").fill("2");
+  await panel.getByText("R$ 180,00", {exact:true}).waitFor();
+  await page.waitForFunction(() => localStorage.getItem("rota-livre.stop-categories.v1")?.includes("sleep"));
+  await page.getByRole("button", {name:/PDF/i}).click();
+  await page.waitForFunction(() => !!Reflect.get(window, "fixture").pdfData);
+  const budget = await page.evaluate(() => Reflect.get(window, "fixture").pdfData.budget);
+  assert.equal(budget.total, 180);
+  assert.equal(budget.perTraveler, 90);
 });

@@ -1,3 +1,5 @@
+import { budgetSlices, sectorPolygon } from "./budget-chart.ts";
+import { BUDGET_CATEGORIES, type TripBudget } from "./trip-budget.ts";
 import { jsPDF } from "jspdf";
 import type { TollEstimate } from "./route-costs.ts";
 import { floorSafeDistanceKm, type VehicleProfile, type RouteCostEstimate } from "./route-costs.ts";
@@ -38,7 +40,9 @@ export type ItineraryPdfData = {
   };
   vehicle: VehicleProfile;
   costs: RouteCostEstimate;
+  budget?: TripBudget;
   tolls: TollEstimate | null;
+  tollsPartial?: boolean;
   stops: string[];
   packingItems: string[];
   summary?: string;
@@ -127,7 +131,7 @@ export function formatItineraryPdfLines(data: ItineraryPdfData): string[] {
     "",
     "PEDÁGIOS — TARIFA BÁSICA, SEM DESCONTO DE TAG",
     data.tolls && data.costs.tollCostBRL !== null
-      ? `${data.tolls.plazaCount} praças no trajeto · ${data.costs.chargedTollCount ?? 0} cobradas para este veículo · total ${money(data.costs.tollCostBRL)}`
+      ? `${data.tolls.plazaCount} ${data.tollsPartial ? "possíveis passagens com tarifa conhecida (subtotal parcial)" : "praças no trajeto"} · ${data.costs.chargedTollCount ?? 0} cobradas para este veículo · total ${money(data.costs.tollCostBRL)}`
       : "Quantidade e tarifas não disponíveis para esta rota; pedágios fora do total.",
     ...(data.tolls && data.costs.tollCostBRL !== null
       ? data.tolls.items.map(
@@ -136,12 +140,13 @@ export function formatItineraryPdfLines(data: ItineraryPdfData): string[] {
         )
       : ["Consulte a concessionária da rota para verificar praças e tarifas."]),
     "",
-    "CUSTOS CONHECIDOS",
+    "CUSTOS BÁSICOS CONHECIDOS",
     `Combustível: ${money(data.costs.fuelCostBRL)}`,
     `Pedágios: ${data.costs.tollCostBRL === null ? "não informados; fora do total" : money(data.costs.tollCostBRL)}`,
     `Hospedagem informada: ${data.costs.lodgingCostProvided ? money(data.costs.lodgingCostsBRL) : "não informada; fora do total"}`,
     `Total estimado conhecido: ${money(data.costs.totalKnownCostBRL)}`,
     "",
+    ...(data.budget ? ["ORÇAMENTO INTELIGENTE", ...data.budget.rows.map(row => `${row.label}: ${row.amount === null ? "não informado" : money(row.amount)}${row.source === "manual" ? " (informado)" : row.source === "calculated" ? " (estimativa automática)" : ""}`), `Total conhecido do orçamento: ${money(data.budget.total)}`, `Por viajante (${data.budget.travelers}): ${money(data.budget.perTraveler)}`, ...(data.budget.missing.length ? [`Total parcial. Não inclui: ${data.budget.missing.join(", ")}.`] : []), "Valores manuais substituem as estimativas; não alteram a autonomia nem as tarifas pesquisadas.", ""] : []),
     "ITENS A LEVAR",
     ...(data.packingItems.length
       ? data.packingItems.map((item) => `• ${item}`)
@@ -211,7 +216,34 @@ export function createItineraryPdf(data: ItineraryPdfData): jsPDF {
     doc.text(`Pix do projeto: ${PIX_KEY}`, left, bottom + 14);
   };
   startPage();
+  let inBudget = false;
   for (const raw of formatItineraryPdfLines(data)) {
+    if (raw === "ORÇAMENTO INTELIGENTE") {
+      inBudget = true;
+      if (data.budget) {
+        if (y + 80 > bottom) { footer(); doc.addPage(); startPage(); }
+        doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.setTextColor(TEXT_R,TEXT_G,TEXT_B);
+        doc.text("ORÇAMENTO INTELIGENTE",left,y); y += 9;
+        const cx=left+31, cy=y+29, radius=27;
+        doc.setFillColor(235,235,235); doc.circle(cx,cy,radius,"F");
+        for (const slice of budgetSlices(data.budget)) {
+          const points=sectorPolygon(cx,cy,radius,slice.start,slice.end);
+          doc.setFillColor(slice.color);
+          doc.lines(points.slice(1).map((point,i)=>[point.x-points[i].x,point.y-points[i].y]),cx,cy,[1,1],"F",true);
+        }
+        doc.setFillColor(255,255,255); doc.circle(cx,cy,17,"F");
+        doc.setTextColor(TEXT_R,TEXT_G,TEXT_B); doc.setFontSize(7); doc.text("Total conhecido",cx,cy-2,{align:"center"});
+        doc.setFontSize(8); doc.text(printable(money(data.budget.total)),cx,cy+3,{align:"center",maxWidth:30});
+        data.budget.rows.forEach((row,i)=>{
+          const ly=y+4+i*7; doc.setFillColor(row.color); doc.roundedRect(left+65,ly-3,3,3,0.6,0.6,"F");
+          doc.setTextColor(TEXT_R,TEXT_G,TEXT_B); doc.setFont("helvetica","normal"); doc.setFontSize(8);
+          doc.text(printable(row.label),left+71,ly); doc.text(printable(row.amount===null?"-":`${money(row.amount)} (${data.budget!.total>0?(row.amount/data.budget!.total*100).toFixed(1):"0"}%)`),left+width,ly,{align:"right"});
+        });
+        y+=62; continue;
+      }
+    }
+    if (raw === "ITENS A LEVAR") inBudget = false;
+    const category = inBudget ? BUDGET_CATEGORIES.find(item => raw.startsWith(`${item.label}:`)) : undefined;
     const line = printable(raw);
     const isHeading = line.length > 0 && (line.startsWith("ROTA -") || line === line.toUpperCase());
     const url = line.match(/https:\/\/\S+$/)?.[0];
@@ -219,6 +251,7 @@ export function createItineraryPdf(data: ItineraryPdfData): jsPDF {
       doc.setFont("helvetica", isHeading ? "bold" : "normal");
       doc.setFontSize(isHeading ? 11 : 9);
       if (url) doc.setTextColor(40, 85, 160);
+      else if (category) doc.setTextColor(category.color);
       else doc.setTextColor(TEXT_R, TEXT_G, TEXT_B);
     };
     style();

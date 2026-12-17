@@ -1,160 +1,48 @@
+import { TripStopsPanel } from "@/components/trip-stops-panel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, TriangleAlert } from "lucide-react";
-import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "motion/react";
+import { motion, MotionConfig } from "motion/react";
 import { DonationModal } from "@/components/donation-modal";
 import { ResearchFeedback } from "@/components/research-feedback";
 import { RouteNavigationMenu } from "@/components/route-navigation-menu";
 import { CAR_PREP } from "@/data/vehicles";
-import { prep, stops, type Kind, type Stop } from "@/data/route";
-import { DESTINATIONS } from "@/data/destinations";
+import { prep, stops, type Kind } from "@/data/route";
 import { DestinationRecommendations } from "@/components/destination-recommendations";
 import { ProjectOverview } from "@/components/project-overview";
 import { WeatherPanel } from "@/components/route-weather";
 import { ItineraryCustomizer } from "@/components/itinerary-customizer";
-import { TollCostBreakdown } from "@/components/toll-cost-breakdown";
+import { AnttTollPanel } from "@/components/antt-toll-panel";
+import { useAnttTolls } from "@/components/use-antt-tolls";
 import { TripNavbar } from "@/components/trip-navbar";
 import { TripRouteMap } from "@/components/trip-route-map";
 import { TripSetupDialog } from "@/components/trip-setup-dialog";
-import { calculateTripRoute, findDestinationMetrics, searchTripPlaces } from "@/lib/route-service";
+import { searchTripPlaces } from "@/lib/route-service";
 import { recalculateItinerary } from "@/lib/itinerary";
-import { estimateRouteCosts, floorSafeDistanceKm, type RouteCostEstimate, type VehicleProfile } from "@/lib/route-costs";
+import { floorSafeDistanceKm, type VehicleProfile } from "@/lib/route-costs";
 import { useRouteFuelPrice } from "@/components/use-route-fuel-price";
-import { useDeviceLocation } from "@/components/use-device-location";
 import { buildNavigationLinks, type FuelKind } from "@/lib/vehicle-fuel-ai";
 import { tollEstimateForRoute } from "@/lib/route-tolls";
 import {
-  estimateTripTiming,
-  restoreTripPreferences,
-  serializeTripPreferences,
   type DestinationCandidate,
   type DestinationRecommendation,
   type GeoPlace,
-  type RouteMetric,
   type TripPreferences,
-  type TripTimingEstimate,
 } from "@/lib/trip-planning";
 import type { AIProvider, ItineraryAIOutput } from "@/lib/itinerary-ai-core";
-import { vehicleIdentityError } from "@/lib/vehicle-identity";
-import { restoreManualWaypoints, serializeManualWaypoints } from "@/lib/manual-waypoints";
+import { START_ID, DESTINATION_ID, money, formatArrival, durationLabel, placeId, endpointStop, manualStop } from "@/lib/trip-app-helpers";
+import { useTripRoute } from "@/components/use-trip-route";
+import { useTripPreferences, persistTripPreferences } from "@/components/use-trip-preferences";
+import { useTripCosts } from "@/components/use-trip-costs";
+import { useTripRecommendations } from "@/components/use-trip-recommendations";
 
-const WAYPOINTS_STORAGE_KEY = "rota-livre.manual-waypoints.v1";
-
-const SAFETY_MARGIN_KEY = "rota-livre.safety-margin-percent.v1";
-const STORAGE_KEY = "rota-livre.trip-preferences.v1";
-const START_ID = "trip-origin";
-const DESTINATION_ID = "trip-destination";
-
-const filters: { id: Kind | "all"; label: string }[] = [
-  { id: "all", label: "Tudo" },
-  { id: "sleep", label: "Pernoite" },
-  { id: "fuel", label: "Abastecimento" },
-  { id: "food", label: "Comida" },
-  { id: "caution", label: "Atenção" },
-];
-
-type RouteResult = {
-  distanceMeters: number;
-  durationSeconds: number;
-  legs: RouteMetric[];
-  geometry: Array<{ lat: number; lon: number }>;
-  signature: string;
-};
-
-type ManualWaypoint = { id: string; place: GeoPlace };
-
-function money(value: number) {
-  return value.toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
-
-function formatArrival(value: Date | null) {
-  if (!value) return "—";
-  return new Intl.DateTimeFormat("pt-BR", {
-    weekday: "short",
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(value);
-}
-
-function durationLabel(minutes: number) {
-  const hours = Math.floor(minutes / 60);
-  const remainder = minutes % 60;
-  return hours ? `${hours}h${remainder ? ` ${remainder}min` : ""}` : `${remainder} min`;
-}
-
-function directKey(start: GeoPlace, finish: GeoPlace) {
-  return JSON.stringify([start.lat, start.lon, finish.lat, finish.lon]);
-}
-
-function distanceBetween(a: GeoPlace, b: GeoPlace) {
-  const radians = (degrees: number) => (degrees * Math.PI) / 180;
-  const dLat = radians(b.lat - a.lat);
-  const dLon = radians(b.lon - a.lon);
-  const lat1 = radians(a.lat);
-  const lat2 = radians(b.lat);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
-}
-
-function placeId(place: GeoPlace) {
-  return `via-${place.lat.toFixed(4)}-${place.lon.toFixed(4)}`.replace(/[^\w-]/g, "_");
-}
-
-function endpointStop(place: GeoPlace, id: string, kind: "start" | "arrive"): Stop {
-  const isStart = kind === "start";
-  return {
-    id,
-    name: place.label,
-    km: isStart ? 0 : 0,
-    lat: place.lat,
-    lng: place.lon,
-    kinds: [kind],
-    headline: isStart ? "Origem escolhida para esta viagem" : "Destino escolhido para esta viagem",
-    detail: isStart ? "A estimativa parte da localidade informada." : "A chegada é estimada com base na rota rodoviária disponível.",
-    plans: ["seguro"],
-  };
-}
-
-function manualStop(waypoint: ManualWaypoint): Stop {
-  return {
-    id: waypoint.id,
-    name: waypoint.place.label,
-    km: 0,
-    lat: waypoint.place.lat,
-    lng: waypoint.place.lon,
-    kinds: ["fuel", "food", "sleep"],
-    headline: "Parada adicionada por você",
-    detail: "A IA pode mantê-la na sequência; combustível, tempo e custos são recalculados pelo aplicativo.",
-    plans: ["seguro"],
-  };
-}
+import { useTripExtras } from "@/components/use-trip-extras";
+import { TripBudgetPanel } from "@/components/trip-budget-panel";
+import { calculateBudget } from "@/lib/trip-budget";
+import { applyStopCategories, stopCategoryLabels, validCategories, type StopCategory } from "@/lib/stop-categories";
 
 export function TripApp() {
-  const reducedMotion = useReducedMotion();
-  const [hasLoadedPreferences, setHasLoadedPreferences] = useState(false);
-  const [tripPreferences, setTripPreferences] = useState<TripPreferences | null>(null);
-  const [setupOpen, setSetupOpen] = useState(false);
+  const { hasLoadedPreferences, tripPreferences, setTripPreferences, setupOpen, setSetupOpen, currentLocation, locationMessage, requestDeviceLocation, safetyMarginPercent, setSafetyMarginPercent, manualWaypoints, setManualWaypoints, origin, destination, vehicle, savePreferences } = useTripPreferences();
   const [donationOpen, setDonationOpen] = useState(false);
-  const { currentLocation, locationMessage, requestDeviceLocation, clearDeviceLocation } = useDeviceLocation(hasLoadedPreferences && tripPreferences?.originMode === "device" && tripPreferences.autoUpdateLocation);
-  const [route, setRoute] = useState<RouteResult | null>(null);
-  const [directRoute, setDirectRoute] = useState<{ key: string; durationSeconds: number } | null>(null);
-  const [directError, setDirectError] = useState<{ key: string; message: string } | null>(null);
-  const directRequest = useRef<{ key: string; token: number } | null>(null);
-  const directToken = useRef(0);
-  const [safetyMarginPercent, setSafetyMarginPercent] = useState(20);
-  const [routeLoading, setRouteLoading] = useState(false);
-  const [routeError, setRouteError] = useState<string | null>(null);
-  const [destinationMetrics, setDestinationMetrics] = useState<Record<string, RouteMetric | null> | null>(null);
-  const [destinationMetricsLoading, setDestinationMetricsLoading] = useState(false);
-  const [destinationMetricsError, setDestinationMetricsError] = useState<string | null>(null);
-  const [recommendationsOpen, setRecommendationsOpen] = useState(false);
-  const [manualWaypoints, setManualWaypoints] = useState<ManualWaypoint[]>([]);
   const [waypointQuery, setWaypointQuery] = useState("");
   const [waypointResults, setWaypointResults] = useState<GeoPlace[]>([]);
   const [waypointError, setWaypointError] = useState<string | null>(null);
@@ -164,7 +52,9 @@ export function TripApp() {
   const [preferredOvernightStopId, setPreferredOvernightStopId] = useState<string | null>(null);
   const [activeStopId, setActiveStopId] = useState<string>(START_ID);
   const [filter, setFilter] = useState<Kind | "all">("all");
-  const [lodgingCostsText, setLodgingCostsText] = useState("");
+  const { budgetDraft, setBudgetDraft, stopCategories, setStopCategories } = useTripExtras();
+  const lodgingCostsText = budgetDraft.amounts.lodging;
+  const setLodgingCostsText = (value: string) => setBudgetDraft(current => ({ ...current, amounts: { ...current.amounts, lodging: value } }));
   const [packingText, setPackingText] = useState("");
   const [preferencesText, setPreferencesText] = useState("");
   const [done, setDone] = useState<Record<string, boolean>>({});
@@ -173,55 +63,10 @@ export function TripApp() {
   const [aiResult, setAiResult] = useState<ItineraryAIOutput | null>(null);
   const [aiProvider, setAiProvider] = useState<AIProvider | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
-  const routeRequestId = useRef(0);
-  const recommendationRequestId = useRef(0);
   const manualPriceRevision = useRef(0);
   const generationRequestId = useRef(0);
   const busyOverlayRef = useRef<HTMLDivElement>(null);
-  const lastRouteRequest = useRef<{
-    origin: GeoPlace;
-    destination: GeoPlace;
-    viaKey: string;
-    signature: string;
-  } | null>(null);
-  const lastRecommendationOrigin = useRef<GeoPlace | null>(null);
-
-  useEffect(() => {
-    let restored: TripPreferences | null = null;
-    try {
-      restored = restoreTripPreferences(window.localStorage.getItem(STORAGE_KEY));
-      setManualWaypoints(restored ? restoreManualWaypoints(window.localStorage.getItem(WAYPOINTS_STORAGE_KEY)).map((place) => ({ id: placeId(place), place })) : []);
-      const savedMargin = window.localStorage.getItem(SAFETY_MARGIN_KEY);
-      if (savedMargin !== null) {
-        const value = Number(savedMargin);
-        if (Number.isFinite(value) && value >= 0 && value <= 50) setSafetyMarginPercent(value);
-      }
-    } catch { /* Storage may be blocked by browser privacy settings. */ }
-    setTripPreferences(restored);
-    setSetupOpen(
-      !restored ||
-        !restored.destination ||
-        (restored.originMode === "manual" && !restored.origin) ||
-        (restored.originMode === "device" && !restored.autoUpdateLocation),
-    );
-    setHasLoadedPreferences(true);
-  }, []);
-
-  useEffect(() => {
-    if (!hasLoadedPreferences) return;
-    try { window.localStorage.setItem(WAYPOINTS_STORAGE_KEY, serializeManualWaypoints(manualWaypoints.map(({ place }) => place))); } catch { /* Keep selected stops in memory if storage is unavailable. */ }
-  }, [manualWaypoints, hasLoadedPreferences]);
-
-  const origin = useMemo(() => {
-    if (!tripPreferences) return null;
-    return tripPreferences.originMode === "device" ? currentLocation : tripPreferences.origin;
-  }, [tripPreferences, currentLocation]);
-  useEffect(() => {
-    if (!hasLoadedPreferences) return;
-    try { window.localStorage.setItem(SAFETY_MARGIN_KEY, String(safetyMarginPercent)); } catch { /* In-memory margin remains usable. */ }
-  }, [hasLoadedPreferences, safetyMarginPercent]);
-  const destination = tripPreferences?.destination ?? null;
-  const vehicle = tripPreferences?.vehicle ?? null;
+  const { destinationMetrics, destinationMetricsLoading, destinationMetricsError, setRecommendationsOpen, refreshSuggestions, resetRecommendations } = useTripRecommendations(origin, destination, hasLoadedPreferences);
   const br040CatalogEstimate = useMemo(
     () =>
       origin && destination && manualWaypoints.length === 0
@@ -245,8 +90,8 @@ export function TripApp() {
     const vias = usesBr040Catalog
       ? [...staticIntermediateStops, ...manualWaypoints.map(manualStop)]
       : manualWaypoints.map(manualStop);
-    return [start, ...vias, end];
-  }, [origin, destination, usesBr040Catalog, staticIntermediateStops, manualWaypoints]);
+    return [start, ...vias.map(stop => applyStopCategories(stop, stopCategories)), end];
+  }, [origin, destination, usesBr040Catalog, staticIntermediateStops, manualWaypoints, stopCategories]);
 
   const activeStopIds = useMemo(() => {
     if (aiResult) return aiResult.stopIds;
@@ -255,154 +100,10 @@ export function TripApp() {
       .map((stop) => stop.id);
   }, [aiResult, routeStopCandidates, excludedStopIds]);
   const activeStops = useMemo(
-    () => routeStopCandidates.filter((stop) => activeStopIds.includes(stop.id)),
+    () => activeStopIds.flatMap(id => { const stop = routeStopCandidates.find(candidate => candidate.id === id); return stop ? [stop] : []; }),
     [routeStopCandidates, activeStopIds],
   );
-  const routeViaPoints = useMemo(
-    () => activeStops.slice(1, -1).map((stop) => ({ label: stop.name, lat: stop.lat, lon: stop.lng })),
-    [activeStops],
-  );
-  const routeSignature = useMemo(() => {
-    if (!origin || !destination) return "";
-    return JSON.stringify({
-      origin: [origin.lat, origin.lon],
-      destination: [destination.lat, destination.lon],
-      via: routeViaPoints.map((point) => [point.lat, point.lon]),
-    });
-  }, [origin, destination, routeViaPoints]);
-  const viaSignature = useMemo(
-    () => JSON.stringify(routeViaPoints.map((point) => [point.lat, point.lon])),
-    [routeViaPoints],
-  );
-
-  const previousRequest = lastRouteRequest.current;
-  const stableOrigin = origin && destination && previousRequest && tripPreferences?.originMode === "device" && tripPreferences.autoUpdateLocation && previousRequest.destination.lat === destination.lat && previousRequest.destination.lon === destination.lon && previousRequest.viaKey === viaSignature && distanceBetween(previousRequest.origin, origin) < 5 ? previousRequest.origin : origin;
-  const baseKey = stableOrigin && destination ? directKey(stableOrigin, destination) : "";
-  const refreshDirectRoute = useCallback(async (start: GeoPlace, finish: GeoPlace) => {
-    const key = directKey(start, finish);
-    const token = ++directToken.current;
-    directRequest.current = { key, token };
-    setDirectError(null);
-    try {
-      const result = await calculateTripRoute({ data: { origin: start, destination: finish, viaPoints: [] } });
-      if (directRequest.current?.token !== token) return;
-      if (result.ok) setDirectRoute({ key, durationSeconds: result.route.durationSeconds });
-      else setDirectError({ key, message: "Rota direta indisponível. Recalcule para tentar novamente." });
-    } catch {
-      if (directRequest.current?.token === token) setDirectError({ key, message: "Rota direta indisponível. Recalcule para tentar novamente." });
-    } finally {
-      if (directRequest.current?.token === token) directRequest.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!stableOrigin || !destination || !baseKey || routeViaPoints.length === 0) return;
-    if (directRoute?.key === baseKey || directRequest.current?.key === baseKey || directError?.key === baseKey) return;
-    void refreshDirectRoute(stableOrigin, destination);
-  }, [stableOrigin, destination, baseKey, routeViaPoints.length, directRoute, directError, refreshDirectRoute]);
-
-  const refreshRoute = useCallback(
-    async (start: GeoPlace, finish: GeoPlace, viaPoints: GeoPlace[], signature: string) => {
-      const requestId = ++routeRequestId.current;
-      setRouteLoading(true);
-      setRouteError(null);
-      try {
-        const result = await calculateTripRoute({
-          data: { origin: start, destination: finish, viaPoints },
-        });
-        if (requestId !== routeRequestId.current) return;
-        if (result.ok) {
-          setRoute({ ...result.route, signature });
-          if (viaPoints.length === 0) {
-            directRequest.current = null;
-            setDirectRoute({ key: directKey(start, finish), durationSeconds: result.route.durationSeconds });
-            setDirectError(null);
-          }
-          setRouteError(null);
-        } else {
-          setRoute(null);
-          setRouteError(result.message);
-        }
-      } catch {
-        if (requestId === routeRequestId.current) {
-          setRoute(null);
-          setRouteError("Não foi possível calcular a rota agora. Você ainda pode editar origem e destino.");
-        }
-      } finally {
-        if (requestId === routeRequestId.current) setRouteLoading(false);
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (!hasLoadedPreferences || !tripPreferences || !origin || !destination || !routeSignature) {
-      ++routeRequestId.current;
-      directRequest.current = null;
-      lastRouteRequest.current = null;
-      setRoute(null);
-      setRouteLoading(false);
-      return;
-    }
-    const previous = lastRouteRequest.current;
-    const followingDevice = tripPreferences.originMode === "device" && tripPreferences.autoUpdateLocation;
-    if (
-      followingDevice &&
-      previous &&
-      previous.destination.lat === destination.lat &&
-      previous.destination.lon === destination.lon &&
-      previous.viaKey === viaSignature &&
-      distanceBetween(previous.origin, origin) < 5
-    ) {
-      return;
-    }
-    if (previous?.signature === routeSignature) return;
-    lastRouteRequest.current = { origin, destination, viaKey: viaSignature, signature: routeSignature };
-    void refreshRoute(origin, destination, routeViaPoints, routeSignature);
-  }, [
-    hasLoadedPreferences,
-    tripPreferences,
-    origin,
-    destination,
-    routeSignature,
-    viaSignature,
-    routeViaPoints,
-    refreshRoute,
-  ]);
-
-  const refreshRecommendations = useCallback(async (place: GeoPlace) => {
-    const requestId = ++recommendationRequestId.current;
-    setDestinationMetricsLoading(true);
-    setDestinationMetricsError(null);
-    try {
-      const result = await findDestinationMetrics({
-        data: { origin: place, destinations: DESTINATIONS },
-      });
-      if (requestId !== recommendationRequestId.current) return;
-      if (result.ok) {
-        setDestinationMetrics(result.metrics);
-        setDestinationMetricsError(null);
-      } else {
-        setDestinationMetrics(null);
-        setDestinationMetricsError(result.message);
-      }
-    } catch {
-      if (requestId === recommendationRequestId.current) {
-        setDestinationMetrics(null);
-        setDestinationMetricsError("O serviço de recomendações está indisponível agora.");
-      }
-    } finally {
-      if (requestId === recommendationRequestId.current) setDestinationMetricsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!hasLoadedPreferences || !origin || (destination && !recommendationsOpen)) return;
-    const previous = lastRecommendationOrigin.current;
-    if (previous && distanceBetween(previous, origin) < 5) return;
-    lastRecommendationOrigin.current = origin;
-    void refreshRecommendations(origin);
-  }, [hasLoadedPreferences, origin, destination, recommendationsOpen, refreshRecommendations]);
+  const { route, routeLoading, routeError, routeViaPoints, routeSignature, currentRoute, distanceKm, directDurationSeconds, directError, baseKey, routeMatchesNearbyDeviceLocation, lastRouteRequest, refreshRouteManually, resetRoute } = useTripRoute({ origin, destination, activeStops, tripPreferences, hasLoadedPreferences });
 
   const handleSearchPlaces = useCallback(async (query: string) => {
     const result = await searchTripPlaces({ data: { query } });
@@ -413,28 +114,21 @@ export function TripApp() {
   const saveTripPreferences = useCallback((next: TripPreferences, closeSetup = true) => {
     ++generationRequestId.current;
     setIsGenerating(false);
-    setTripPreferences(next);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, serializeTripPreferences(next));
-    } catch {
-      // Private browsing/storage limits do not block the active trip in memory.
-    }
-    if (next.originMode === "manual") clearDeviceLocation();
+    savePreferences(next, closeSetup);
     setAiResult(null);
     setAiProvider(null);
     setAiError(null);
-    if (closeSetup) setSetupOpen(false);
-  }, [clearDeviceLocation]);
+  }, [savePreferences]);
 
   const applyFuelPrice = useCallback((price: number, fuel: FuelKind, revision: number) => {
     if (manualPriceRevision.current !== revision) return;
     setTripPreferences((current) => {
       if (!current || current.vehicle.fuelType !== fuel || manualPriceRevision.current !== revision) return current;
       const next = { ...current, vehicle: { ...current.vehicle, fuelPricePerL: price } };
-      try { window.localStorage.setItem(STORAGE_KEY, serializeTripPreferences(next)); } catch { /* In-memory planning still works. */ }
+      persistTripPreferences(next);
       return next;
     });
-  }, []);
+  }, [setTripPreferences]);
   const { lookup: fuelPriceLookup, message: fuelPriceMessage, loading: fuelPriceLoading, canRetry: canRetryFuelPrice, retry: retryFuelPrice } = useRouteFuelPrice({
     origin, destination, fuelType: vehicle?.fuelType, route, routeSignature, routeLoading,
     routeSummary: origin && destination ? [origin.label, ...routeViaPoints.map(point => point.label), destination.label].join(" → ") : "",
@@ -444,11 +138,13 @@ export function TripApp() {
   const handleSaveSetup = (next: TripPreferences, selectedWaypoints: GeoPlace[]) => {
     ++manualPriceRevision.current;
     setManualWaypoints(selectedWaypoints.map((place) => ({ id: placeId(place), place })));
+    const keptIds = new Set(selectedWaypoints.map(placeId));
+    setStopCategories(current => Object.fromEntries(Object.entries(current).filter(([id]) => !id.startsWith("via-") || keptIds.has(id))));
     setExcludedStopIds([]);
     setMandatoryStopIds([START_ID, DESTINATION_ID]);
     setPreferredOvernightStopId(null);
-    lastRouteRequest.current = null;
-    lastRecommendationOrigin.current = null;
+    resetRoute();
+    resetRecommendations();
     saveTripPreferences(next);
   };
 
@@ -461,7 +157,7 @@ export function TripApp() {
       ...tripPreferences,
       destination: { label: candidate.name, lat: candidate.lat, lon: candidate.lon },
     };
-    lastRouteRequest.current = null;
+    resetRoute();
     saveTripPreferences(next, false);
   };
 
@@ -490,6 +186,16 @@ export function TripApp() {
     setAiError(null);
   };
 
+  const toggleStopCategory = (id: string, category: StopCategory) => {
+    const stop = routeStopCandidates.find(item => item.id === id);
+    if (!stop || id === START_ID || id === DESTINATION_ID) return;
+    const current = validCategories(stop.kinds);
+    const next = current.includes(category) ? current.filter(item => item !== category) : [...current, category];
+    setStopCategories(previous => ({ ...previous, [id]: next }));
+    if (category === "sleep" && !next.includes("sleep") && preferredOvernightStopId === id) setPreferredOvernightStopId(null);
+    invalidateGeneration();
+  };
+
   const addWaypoint = (place: GeoPlace) => {
     invalidateGeneration();
     const id = placeId(place);
@@ -497,6 +203,8 @@ export function TripApp() {
       if (current.some((waypoint) => waypoint.id === id) || current.length >= 8) return current;
       return [...current, { id, place }];
     });
+    setFilter("all");
+    setActiveStopId(id);
     setWaypointQuery("");
     setWaypointResults([]);
     setMandatoryStopIds((current) => [...new Set([...current, id])]);
@@ -505,6 +213,7 @@ export function TripApp() {
   const removeWaypoint = (id: string) => {
     invalidateGeneration();
     setManualWaypoints((current) => current.filter((waypoint) => waypoint.id !== id));
+    setStopCategories(current => Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)));
     setMandatoryStopIds((current) => current.filter((stopId) => stopId !== id));
     setExcludedStopIds((current) => current.filter((stopId) => stopId !== id));
     if (preferredOvernightStopId === id) setPreferredOvernightStopId(null);
@@ -533,39 +242,9 @@ export function TripApp() {
   );
   const waypointPlaces = routeViaPoints;
 
-  const lodgingInput = lodgingCostsText.trim() ? Number(lodgingCostsText.replace(",", ".")) : undefined;
-  const tollEstimate = br040CatalogEstimate;
-  const routeMatchesNearbyDeviceLocation = Boolean(route && origin && destination && tripPreferences?.originMode === "device" && tripPreferences.autoUpdateLocation && lastRouteRequest.current?.signature === route.signature && lastRouteRequest.current?.viaKey === viaSignature && lastRouteRequest.current?.destination.lat === destination.lat && lastRouteRequest.current?.destination.lon === destination.lon && distanceBetween(lastRouteRequest.current.origin, origin) < 5);
-  const currentRoute = route && !routeLoading && (route.signature === routeSignature || routeMatchesNearbyDeviceLocation) ? route : null;
-  const distanceKm = currentRoute ? currentRoute.distanceMeters / 1000 : null;
-  const costEstimate: RouteCostEstimate | null = useMemo(() => {
-    if (!vehicle || distanceKm === null || vehicleIdentityError(vehicle.name, vehicle.vehicleYear ?? Number.NaN, vehicle.manufactureYear)) return null;
-    try {
-      return estimateRouteCosts({
-        distanceKm,
-        vehicle,
-        lodgingCostsBRL: lodgingInput,
-        tolls: tollEstimate,
-        safetyMarginPercent,
-      });
-    } catch {
-      return null;
-    }
-  }, [vehicle, distanceKm, lodgingInput, tollEstimate, safetyMarginPercent]);
-  const directDurationSeconds = currentRoute && routeViaPoints.length === 0 ? currentRoute.durationSeconds : directRoute?.key === baseKey ? directRoute.durationSeconds : null;
-  const timing: TripTimingEstimate | null = useMemo(() => {
-    if (!tripPreferences || !currentRoute) return null;
-    try {
-      return estimateTripTiming({
-        // Used only for planned timing when the separate direct result is pending.
-        directDurationSeconds: directDurationSeconds ?? currentRoute.durationSeconds,
-        plannedDurationSeconds: currentRoute.durationSeconds,
-        departureAt: new Date(tripPreferences.departureAt),
-        daylightOnly: tripPreferences.daylightOnly,
-        extraMinutes: tripPreferences.extraMinutes,
-      });
-    } catch { return null; }
-  }, [tripPreferences, currentRoute, directDurationSeconds]);
+  const antt = useAnttTolls(currentRoute, vehicle?.vehicleClass ?? "car");
+  const { costEstimate, timing, tollEstimate } = useTripCosts({ lodgingCostsText, routeTollEstimate: antt.result?.known ?? null, vehicle, distanceKm, safetyMarginPercent, tripPreferences, currentRoute, directDurationSeconds });
+  const budget = useMemo(() => calculateBudget(budgetDraft, costEstimate), [budgetDraft, costEstimate]);
   const checklistItems = vehicle?.vehicleClass === "car" ? CAR_PREP : prep;
   const packingItems = useMemo(
     () =>
@@ -595,19 +274,6 @@ export function TripApp() {
       setMandatoryStopIds((current) => current.filter((stopId) => stopId !== id));
       if (preferredOvernightStopId === id) setPreferredOvernightStopId(null);
     }
-  };
-
-  const refreshRouteManually = () => {
-    if (!origin || !destination || !routeSignature) return;
-    lastRouteRequest.current = { origin, destination, viaKey: viaSignature, signature: routeSignature };
-    void refreshRoute(origin, destination, routeViaPoints, routeSignature);
-    if (routeViaPoints.length > 0 && directRoute?.key !== directKey(origin, destination) && directRequest.current?.key !== directKey(origin, destination)) void refreshDirectRoute(origin, destination);
-  };
-
-  const refreshSuggestions = () => {
-    if (!origin) return;
-    lastRecommendationOrigin.current = origin;
-    void refreshRecommendations(origin);
   };
 
   const handleRecalculate = async () => {
@@ -647,7 +313,7 @@ export function TripApp() {
           preferredOvernightStopId,
           packingItems: [...checklistItems.map((item) => item.title), ...packingItems].slice(0, 30),
           preferences: preferencesText,
-          vehicle: vehicle!,
+          vehicle: { ...vehicle!, usableLiters: Number.isFinite(vehicle!.usableLiters) && vehicle!.usableLiters > 0 ? vehicle!.usableLiters : undefined },
         },
       });
       if (generationId !== generationRequestId.current) return;
@@ -667,9 +333,10 @@ export function TripApp() {
 
   const handleDownloadPdf = () => {
     if (!vehicle || !costEstimate || !currentRoute || !origin || !destination || !tripPreferences || !timing || directDurationSeconds === null) return;
-    const pdfStops = activeStopsWithKm.map((stop) =>
-      stop.km > 0 ? `${stop.name} · km ${stop.km.toLocaleString("pt-BR")}` : stop.name,
-    );
+    const pdfStops = activeStopsWithKm.map((stop) => {
+      const labels = stopCategoryLabels(stop.kinds);
+      return `${stop.name}${stop.km > 0 ? ` · km ${stop.km.toLocaleString("pt-BR")}` : ""}${labels.length ? ` — ${labels.join(", ")}` : ""}`;
+    });
     void import("@/lib/itinerary-pdf").then(({ downloadItineraryPdf }) => downloadItineraryPdf({
       generatedAt: new Date().toLocaleDateString("pt-BR"),
       planLabel: tripPreferences.daylightOnly ? "Somente durante o dia" : "Horário flexível",
@@ -694,13 +361,17 @@ export function TripApp() {
       },
       vehicle,
       costs: costEstimate,
+      budget,
       tolls: tollEstimate,
+      tollsPartial: true,
       stops: pdfStops,
       packingItems: [...checklistItems.map((item) => item.title), ...packingItems, ...(aiResult?.packingSuggestions ?? [])],
       summary: aiResult?.summary,
       warnings: [
         ...(aiResult?.warnings ?? []),
-        ...(tollEstimate ? [] : ["Pedágios não verificados para esta rota e excluídos do total."]),
+        "ANTT: cobertura federal parcial; proximidade geométrica não comprova passagem. Tarifas desconhecidas ou estaduais ficam fora do total.",
+        ...(antt.result?.fallback ? ["Fonte nacional ANTT indisponível; somente referência local Via Cristais consultada."] : []),
+        ...(antt.result ? antt.result.matches.map(m => `${m.name} (${m.road}/${m.state}) — possível passagem; ${m.amountBRL === null ? "tarifa/sentido a confirmar" : money(m.amountBRL)}.`) : ["Consulta ANTT indisponível ou ainda não concluída."]),
       ],
     })).catch(() => setAiError("Não foi possível gerar o PDF. Tente novamente."));
   };
@@ -837,96 +508,21 @@ export function TripApp() {
             <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Stat label="Distância rodoviária" value={currentRoute ? `${Math.round(currentRoute.distanceMeters / 1000).toLocaleString("pt-BR")} km` : "—"} hint={currentRoute ? "Rota por ruas e rodovias" : "Aguardando cálculo"} />
               <Stat label="Combustível" value={costEstimate ? money(costEstimate.fuelCostBRL) : "—"} hint={costEstimate ? `${costEstimate.fuelLiters.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} L${costEstimate.reserveKnown ? ` · ${costEstimate.refuelStops} abastecimentos estimados` : " · reserva a informar"}` : "Complete os dados do veículo"} />
-              <Stat label="Pedágios" value={costEstimate?.tollCostBRL === null ? "Não informado" : costEstimate ? money(costEstimate.tollCostBRL!) : "—"} hint={tollEstimate ? `${tollEstimate.chargedPlazaCount}/${tollEstimate.plazaCount} cobranças · tarifa base BR-040` : "Sem tarifa verificada para esta rota"} />
-              <Stat label="Total conhecido" value={costEstimate ? money(costEstimate.totalKnownCostBRL) : "—"} hint={costEstimate?.tollCostBRL === null ? "Não inclui pedágios sem tarifa verificada" : costEstimate?.lodgingCostProvided ? "Combustível + pedágio + estadia informada" : "Hospedagem não informada; fora do total"} />
+              <Stat label="Pedágios" value={costEstimate?.tollCostBRL === null ? "Não informado" : costEstimate ? money(costEstimate.tollCostBRL!) : "—"} hint={tollEstimate ? `${tollEstimate.chargedPlazaCount}/${tollEstimate.plazaCount} tarifas conhecidas · parcial ANTT` : "Sem tarifa verificada para esta rota"} />
+              <Stat label="Custos básicos conhecidos" value={costEstimate ? money(costEstimate.totalKnownCostBRL) : "—"} hint={costEstimate?.tollCostBRL === null ? "Não inclui pedágios sem tarifa verificada" : costEstimate?.lodgingCostProvided ? "Combustível + pedágio + estadia informada" : "Hospedagem não informada; fora do total"} />
             </div>
             <div className="mt-6">
               <WeatherPanel origin={routeMatchesNearbyDeviceLocation && lastRouteRequest.current ? lastRouteRequest.current.origin : origin} destination={destination} viaPoints={routeViaPoints} geometry={currentRoute?.geometry ?? null} departureAt={tripPreferences?.departureAt ?? null} durationMinutes={timing && tripPreferences ? Math.max(1, Math.round((timing.plannedArrivalAt.getTime() - Date.parse(tripPreferences.departureAt)) / 60_000)) : null} distanceKm={distanceKm} enabled={Boolean(currentRoute)} />
             </div>
 
-            <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(300px,0.85fr)]">
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="font-display text-2xl">Paradas no percurso</h3>
-                    <p className="mt-1 text-sm text-muted">Adicione uma parada manual ou deixe a IA reorganizar as cadastradas.</p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {filters.map((item) => (
-                      <button key={item.id} type="button" onClick={() => setFilter(item.id)} className={`min-h-10 rounded-full px-3 text-xs ${filter === item.id ? "bg-fg text-bg" : "bg-surface text-muted"}`}>
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <form className="mt-4 flex gap-2" onSubmit={(event) => { event.preventDefault(); void routeSearch(waypointQuery); }}>
-                  <input className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 text-sm outline-none focus:border-primary" value={waypointQuery} onChange={(event) => setWaypointQuery(event.currentTarget.value)} maxLength={200} placeholder="Adicionar parada (cidade, posto, atração)…" />
-                  <button type="submit" disabled={waypointSearching || waypointQuery.trim().length < 2 || manualWaypoints.length >= 8} className="min-h-11 rounded-lg bg-surface px-4 text-sm disabled:opacity-50">
-                    {waypointSearching ? "Buscando…" : "Buscar"}
-                  </button>
-                </form>
-                {waypointError ? <p className="mt-2 text-sm text-caution" role="alert">{waypointError}</p> : null}
-                {waypointResults.length ? (
-                  <ul className="mt-2 space-y-1 rounded-xl border border-line bg-bg p-2">
-                    {waypointResults.map((place, index) => (
-                      <li key={`${place.lat}-${place.lon}-${index}`}>
-                        <button type="button" onClick={() => addWaypoint(place)} className="min-h-11 w-full rounded-lg px-3 text-left text-sm hover:bg-surface">{place.label}</button>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-
-                <motion.ul layout={reducedMotion ? false : "position"} className="mt-4 divide-y divide-line rounded-xl border border-line bg-surface">
-                  <AnimatePresence initial={false}>
-                  {visibleStops.map((stop) => (
-                    <motion.li layout={reducedMotion ? false : "position"} initial={{ opacity: 1, y: reducedMotion ? 0 : 6 }} animate={{ y: 0 }} exit={{ opacity: 0 }} transition={{ duration: reducedMotion ? 0 : 0.2 }} key={stop.id}>
-                      <div className={`flex items-start gap-3 px-3 py-3 ${stop.id === activeStop?.id ? "bg-bg/60" : ""}`}>
-                        <button type="button" onClick={() => setActiveStopId(stop.id)} className="min-h-11 min-w-0 flex-1 text-left">
-                          <span className="flex flex-wrap items-baseline justify-between gap-2">
-                            <span className="font-medium">{stop.name}</span>
-                            {stop.km > 0 ? <span className="text-xs text-muted">~ km {stop.km.toLocaleString("pt-BR")}</span> : null}
-                          </span>
-                          <span className="mt-1 block text-sm text-muted">{stop.headline}</span>
-                        </button>
-                        {manualWaypoints.some((waypoint) => waypoint.id === stop.id) ? (
-                          <button type="button" onClick={() => removeWaypoint(stop.id)} className="min-h-11 px-2 text-xs text-muted hover:text-caution">Remover</button>
-                        ) : null}
-                      </div>
-                    </motion.li>
-                  ))}
-                  </AnimatePresence>
-                  {!visibleStops.length ? <li className="px-3 py-5 text-sm text-muted">Nenhuma parada corresponde a esse filtro.</li> : null}
-                </motion.ul>
-              </div>
-
-              <article className="rounded-2xl border border-line bg-surface p-5">
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted">Parada selecionada</p>
-                {activeStop ? (
-                  <>
-                    <p className="mt-1 text-sm text-muted">{activeStop.km > 0 ? `aprox. km ${activeStop.km.toLocaleString("pt-BR")}` : "início/fim do percurso"}</p>
-                    <h3 className="mt-1 font-display text-2xl">{activeStop.name}</h3>
-                    <p className="mt-2 text-sm leading-relaxed text-muted">{activeStop.detail}</p>
-                    {activeStop.link ? <a className="mt-3 inline-flex min-h-11 items-center text-sm text-primary underline" href={activeStop.link.href} target="_blank" rel="noreferrer">{activeStop.link.label}</a> : null}
-                  </>
-                ) : <p className="mt-3 text-sm text-muted">Escolha uma parada para ver os detalhes.</p>}
-              </article>
-            </div>
+            <TripStopsPanel filter={filter} setFilter={setFilter} waypointQuery={waypointQuery} setWaypointQuery={setWaypointQuery} waypointSearching={waypointSearching} waypointError={waypointError} waypointResults={waypointResults} manualWaypointIds={manualWaypoints.map(item => item.id)} routeSearch={routeSearch} addWaypoint={addWaypoint} removeWaypoint={removeWaypoint} visibleStops={visibleStops} activeStop={activeStop} setActiveStopId={setActiveStopId} toggleStopCategory={toggleStopCategory} />
           </section>
         ) : null}
 
-        {tollEstimate ? (
-          <TollCostBreakdown selectedVehicleClass={vehicle?.vehicleClass ?? "car"} />
-        ) : origin && destination ? (
-          <section className="border-t border-line px-4 py-7 sm:px-8">
-            <div className="mx-auto max-w-6xl rounded-xl border border-line bg-surface p-4">
-              <h2 className="font-display text-2xl">Pedágios</h2>
-              <p className="mt-2 text-sm text-muted">
-                Ainda não temos tarifas verificadas para este percurso. A quantidade e o valor foram deixados como não informados e não entram no total conhecido.
-              </p>
-            </div>
-          </section>
-        ) : null}
+        {origin && destination ? <TripBudgetPanel draft={budgetDraft} budget={budget} onChange={setBudgetDraft} /> : null}
+
+        {origin && destination ? <AnttTollPanel {...antt} /> : null}
+        <section className="border-t border-line px-4 py-5 sm:px-8"><div className="mx-auto max-w-6xl"><a href="/consultar-locais" className="inline-flex min-h-11 items-center rounded-full border border-line px-4 text-sm text-primary">Consultar avaliações e preços de postos (Google Places)</a><p className="mt-2 text-xs text-muted">Consulta opcional em tela separada, sem compartilhar a geometria da rota.</p></div></section>
 
         {origin && destination ? (
           <ItineraryCustomizer
@@ -978,7 +574,7 @@ export function TripApp() {
                     </ul>
                   </> : null}
                 </ResearchFeedback>
-                <button type="button" onClick={retryFuelPrice} disabled={!canRetryFuelPrice || fuelPriceLoading} className="mt-3 min-h-11 rounded-full border border-line px-4 text-xs hover:border-primary disabled:opacity-50">{fuelPriceMessage ? "Tentar novamente — preços" : "Pesquisar preços novamente"}</button>
+                <button type="button" onClick={retryFuelPrice} disabled={!canRetryFuelPrice || fuelPriceLoading} className="mt-3 min-h-11 rounded-full border border-line px-4 text-xs hover:border-primary disabled:opacity-50">{fuelPriceMessage ? "Tentar novamente — preços" : "Pesquisar preços de combustível"}</button>
                 {costEstimate ? (
                   <ul className="mt-4 space-y-2 text-sm">
                     <li>Combustível: {costEstimate.fuelLiters.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} L · {money(costEstimate.fuelCostBRL)}.</li>
@@ -990,7 +586,7 @@ export function TripApp() {
                     </> : <li className="text-caution">Reserva não informada. Confirme o volume utilizável para calcular um marco de abastecimento confiável.</li>}
                     <li className="text-xs text-muted">Os marcos são limites estimados, não postos verificados. Confirme postos abertos, acessíveis e com combustível compatível.</li>
                     <li>Pedágios: {costEstimate.tollCostBRL === null ? "sem tarifa verificada; fora do total" : `${costEstimate.tollPlazaCount} praças · ${costEstimate.chargedTollCount} cobranças · ${money(costEstimate.tollCostBRL)}`}.</li>
-                    <li>Total conhecido: {money(costEstimate.totalKnownCostBRL)}{costEstimate.lodgingCostProvided ? " com hospedagem informada" : "; hospedagem não informada e excluída"}.</li>
+                    <li>Custos básicos conhecidos: {money(costEstimate.totalKnownCostBRL)}{costEstimate.lodgingCostProvided ? " com hospedagem informada" : "; hospedagem não informada e excluída"}.</li>
                   </ul>
                 ) : <p className="mt-3 text-sm text-caution">Informe consumo, tanque, combustível utilizável e preço por litro válidos.</p>}
                 {vehicle?.name.includes("Civic") ? <p className="mt-3 text-xs text-muted">Valores iniciais são referências editáveis; confira as fontes retornadas para o ano, motor e combustível do seu veículo.</p> : null}

@@ -45,3 +45,9 @@ test("ignores empty file entries", () => {
   applyServerEnvironment(target, { GROQ_API_KEY: "", LOCAL_LLM_API_KEY: "  " });
   assert.deepEqual(target, {});
 });
+
+test("loads stage 3 secrets on the server only", () => {
+  const target = {};
+  applyServerEnvironment(target, { UPSTASH_REDIS_REST_TOKEN:"redis-secret", AI_IP_HASH_SECRET:"hash-secret", GOOGLE_PLACES_API_KEY:"places-secret", VITE_GOOGLE_PLACES_API_KEY:"never" });
+  assert.deepEqual(target, {UPSTASH_REDIS_REST_TOKEN:"redis-secret", AI_IP_HASH_SECRET:"hash-secret", GOOGLE_PLACES_API_KEY:"places-secret"});
+});
