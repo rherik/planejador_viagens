@@ -18,6 +18,7 @@ export const Route = createRootRoute({
           "Planejador pessoal de viagens rodoviárias: localização opcional pelo navegador, recomendações por origem, rotas e custos estimados para carro e moto, IA e PDF.",
       },
       { name: "theme-color", content: "#1c1915" },
+      { name: "robots", content: "noindex,follow" },
     ],
     links: [
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },

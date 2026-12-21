@@ -22,3 +22,7 @@ attachments/
 .grok/preview.pid
 .grok/status
 .grok/og-pending/
+
+# Generated from the SEO build configuration
+/public/robots.txt
+/public/sitemap.xml

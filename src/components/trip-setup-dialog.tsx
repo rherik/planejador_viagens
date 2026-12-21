@@ -1,3 +1,4 @@
+import { VehicleNameSuggestions } from "@/components/vehicle-name-suggestions";
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from "motion/react";
@@ -8,6 +9,8 @@ import { findVehicleSpecs } from "@/lib/vehicle-fuel-lookup";
 import type { VehicleSpecsLookup } from "@/lib/vehicle-fuel-ai";
 import type { GeoPlace, TripPreferences } from "@/lib/trip-planning";
 import type { VehicleProfile } from "@/lib/route-costs";
+import { vehicleIdentityError, withVehicleIdentity } from "@/lib/vehicle-identity";
+import { applyResearchedVehicleSpecs } from "@/lib/vehicle-specs-application";
 
 const fieldClass =
   "mt-1 min-h-11 w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-primary";
@@ -24,20 +27,24 @@ function localDateTimeAfterOneHour() {
 export function TripSetupDialog({
   open,
   initial,
+  initialWaypoints = [],
   deviceLocation,
   locationMessage,
   onRequestDeviceLocation,
   onSearchPlaces,
   onSubmit,
+  onBusyChange,
   onOpenChange,
 }: {
   open: boolean;
   initial: TripPreferences | null;
+  initialWaypoints?: GeoPlace[];
   deviceLocation: GeoPlace | null;
   locationMessage: string | null;
   onRequestDeviceLocation: () => Promise<GeoPlace | null>;
   onSearchPlaces: (query: string) => Promise<GeoPlace[]>;
-  onSubmit: (preferences: TripPreferences) => void;
+  onSubmit: (preferences: TripPreferences, waypoints: GeoPlace[]) => void;
+  onBusyChange?: (busy: boolean) => void;
   onOpenChange: (open: boolean) => void;
 }) {
   const [originMode, setOriginMode] = useState<"device" | "manual">(initial?.originMode ?? "manual");
@@ -45,10 +52,13 @@ export function TripSetupDialog({
   const [destination, setDestination] = useState<GeoPlace | null>(initial?.destination ?? null);
   const [originQuery, setOriginQuery] = useState(initial?.origin?.label ?? "");
   const [destinationQuery, setDestinationQuery] = useState(initial?.destination?.label ?? "");
-  const [searchTarget, setSearchTarget] = useState<"origin" | "destination" | null>(null);
+  const [searchTarget, setSearchTarget] = useState<"origin" | "destination" | "waypoint" | null>(null);
+  const [waypointQuery, setWaypointQuery] = useState("");
+  const [waypoints, setWaypoints] = useState<GeoPlace[]>(initialWaypoints);
   const [searchResults, setSearchResults] = useState<GeoPlace[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  const [locationLoading, setLocationLoading] = useState(false);
   const [vehicleClass, setVehicleClass] = useState<"car" | "motorcycle">(
     initial?.vehicle.vehicleClass ?? "motorcycle",
   );
@@ -56,6 +66,7 @@ export function TripSetupDialog({
     initial?.vehicle ?? VEHICLE_PRESETS["himalayan-411"],
   );
   const [vehicleYear, setVehicleYear] = useState(initial?.vehicle.vehicleYear ?? 2022);
+  const [manufactureYearText, setManufactureYearText] = useState(initial?.vehicle.manufactureYear?.toString() ?? "");
   const [vehicleLookupLoading, setVehicleLookupLoading] = useState(false);
   const [vehicleLookupError, setVehicleLookupError] = useState<string | null>(null);
   const [vehicleLookupSource, setVehicleLookupSource] = useState<VehicleSpecsLookup | null>(null);
@@ -69,6 +80,7 @@ export function TripSetupDialog({
   const reducedMotion = useReducedMotion();
   const returnFocus = useRef<HTMLElement | null>(null);
   const wasOpen = useRef(false);
+  useEffect(() => { onBusyChange?.(open && (searching || vehicleLookupLoading || locationLoading)); }, [onBusyChange, open, searching, vehicleLookupLoading, locationLoading]);
   useEffect(() => {
     const justOpened = open && !wasOpen.current;
     wasOpen.current = open;
@@ -81,6 +93,9 @@ export function TripSetupDialog({
     setVehicle(initial?.vehicle ?? VEHICLE_PRESETS["himalayan-411"]);
     setVehicleClass(initial?.vehicle.vehicleClass ?? "motorcycle");
     setVehicleYear(initial?.vehicle.vehicleYear ?? 2022);
+    setManufactureYearText(initial?.vehicle.manufactureYear?.toString() ?? "");
+    setWaypoints(initialWaypoints);
+    setWaypointQuery("");
     setDepartureAt(initial?.departureAt ?? localDateTimeAfterOneHour());
     setDaylightOnly(initial?.daylightOnly ?? true);
     setExtraMinutes(initial?.extraMinutes ?? 0);
@@ -88,7 +103,7 @@ export function TripSetupDialog({
     setFormError(null);
     setSearchResults([]);
     setSearchError(null);
-  }, [open, initial, deviceLocation]);
+  }, [open, initial, deviceLocation, initialWaypoints]);
 
   useEffect(() => {
     if (originMode !== "device" || !deviceLocation) return;
@@ -98,9 +113,11 @@ export function TripSetupDialog({
 
   const chooseVehicle = (preset: VehiclePresetId) => {
     const nextVehicle = VEHICLE_PRESETS[preset];
+    if (vehicleClass === nextVehicle.vehicleClass) return;
     setVehicle(nextVehicle);
     setVehicleClass(nextVehicle.vehicleClass);
     setVehicleYear(nextVehicle.vehicleYear ?? 2022);
+    setManufactureYearText(nextVehicle.manufactureYear?.toString() ?? "");
     setVehicleLookupError(null);
     setVehicleLookupSource(null);
   };
@@ -116,8 +133,15 @@ export function TripSetupDialog({
   }, [open, vehicle.name, vehicleYear, vehicleClass, vehicle.fuelType]);
 
   const validYear = Number.isFinite(vehicleYear) && Number.isInteger(vehicleYear) && vehicleYear >= 1950 && vehicleYear <= 2035;
+  const manufactureYear = manufactureYearText.trim() === "" ? undefined : Number(manufactureYearText);
+  const identityError = vehicleIdentityError(vehicle.name, vehicleYear, manufactureYear);
+  const updateIdentity = (name: string, year: number) => {
+    setVehicle((current) => withVehicleIdentity({ ...current, vehicleYear }, { name, vehicleYear: year }));
+    setVehicleYear(year);
+    setVehicleLookupSource(null);
+  };
   const lookupSpecs = async () => {
-    if (!open || !validYear || vehicle.name.trim().length < 2) return;
+    if (!open || identityError || vehicleLookupLoading) return;
     const requestId = ++vehicleRequestId.current;
     setVehicleLookupLoading(true);
     setVehicleLookupError(null);
@@ -132,15 +156,8 @@ export function TripSetupDialog({
       if (specs.fuelType !== vehicle.fuelType || specs.year !== vehicleYear) {
         throw new Error("A fonte não corresponde ao ano e combustível escolhidos. Mantivemos seus dados manuais.");
       }
-      setVehicle((current) => ({
-        ...current,
-        vehicleYear,
-        ...(specs.tankLiters !== null ? {
-          tankLiters: specs.tankLiters,
-          usableLiters: Math.min(current.usableLiters, specs.tankLiters),
-        } : {}),
-        ...(specs.consumptionKmPerL !== null ? { consumptionKmPerL: specs.consumptionKmPerL } : {}),
-      }));
+      const updated = applyResearchedVehicleSpecs({ ...vehicle, vehicleYear }, specs);
+      setVehicle(updated);
       setVehicleLookupSource(specs);
     } catch (error) {
       if (requestId === vehicleRequestId.current) setVehicleLookupError(error instanceof Error ? error.message : "Não encontramos especificações oficiais para esse veículo.");
@@ -149,8 +166,8 @@ export function TripSetupDialog({
     }
   };
 
-  const search = async (target: "origin" | "destination") => {
-    const query = target === "origin" ? originQuery : destinationQuery;
+  const search = async (target: "origin" | "destination" | "waypoint") => {
+    const query = target === "origin" ? originQuery : target === "destination" ? destinationQuery : waypointQuery;
     setSearching(true);
     setSearchTarget(target);
     setSearchError(null);
@@ -175,6 +192,9 @@ export function TripSetupDialog({
     } else if (searchTarget === "destination") {
       setDestination(place);
       setDestinationQuery(place.label);
+    } else if (searchTarget === "waypoint") {
+      setWaypoints((current) => current.length >= 8 || current.some((item) => item.lat === place.lat && item.lon === place.lon) ? current : [...current, place]);
+      setWaypointQuery("");
     }
     setSearchTarget(null);
     setSearchResults([]);
@@ -183,12 +203,19 @@ export function TripSetupDialog({
 
   const useDeviceLocation = async () => {
     setFormError(null);
-    const place = await onRequestDeviceLocation();
-    if (!place) return;
-    setOrigin(place);
-    setOriginQuery(place.label);
-    setOriginMode("device");
-    setAutoUpdateLocation(true);
+    setLocationLoading(true);
+    try {
+      const place = await onRequestDeviceLocation();
+      if (!place) return;
+      setOrigin(place);
+      setOriginQuery(place.label);
+      setOriginMode("device");
+      setAutoUpdateLocation(true);
+    } catch {
+      setFormError("Não foi possível acessar a localização. Pesquise a origem manualmente.");
+    } finally {
+      setLocationLoading(false);
+    }
   };
 
   const save = () => {
@@ -205,8 +232,8 @@ export function TripSetupDialog({
       setFormError("Informe data e horário de saída válidos.");
       return;
     }
-    if (!validYear) {
-      setFormError("Informe um ano inteiro entre 1950 e 2035.");
+    if (identityError) {
+      setFormError(identityError);
       return;
     }
     if (
@@ -214,13 +241,10 @@ export function TripSetupDialog({
       vehicle.consumptionKmPerL <= 0 ||
       !Number.isFinite(vehicle.tankLiters) ||
       vehicle.tankLiters <= 0 ||
-      !Number.isFinite(vehicle.usableLiters) ||
-      vehicle.usableLiters <= 0 ||
-      vehicle.usableLiters > vehicle.tankLiters ||
       !Number.isFinite(vehicle.fuelPricePerL) ||
       vehicle.fuelPricePerL <= 0
     ) {
-      setFormError("Confira consumo, tanque, combustível utilizável e preço por litro.");
+      setFormError("Confira consumo, tanque e preço por litro.");
       return;
     }
     onSubmit({
@@ -228,12 +252,12 @@ export function TripSetupDialog({
       originMode,
       origin,
       destination,
-      vehicle: { ...vehicle, vehicleYear, vehicleClass },
+      vehicle: { ...vehicle, vehicleYear, manufactureYear, vehicleClass },
       departureAt,
       daylightOnly,
       extraMinutes,
       autoUpdateLocation: originMode === "device" && autoUpdateLocation,
-    });
+    }, waypoints);
   };
 
   return (
@@ -320,6 +344,13 @@ export function TripSetupDialog({
                 />
               </div>
 
+              <div className="rounded-xl border border-line bg-bg p-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted">Paradas personalizadas (até 8)</p>
+                <p className="mt-1 text-xs text-muted">Escolha localidades antes de calcular. Elas também podem ser adicionadas ou removidas depois, na seção Paradas no percurso.</p>
+                <SearchField label="Busque uma parada no percurso" value={waypointQuery} onChange={setWaypointQuery} onSearch={() => void search("waypoint")} loading={searching && searchTarget === "waypoint"} />
+                {waypoints.length ? <ol className="mt-3 space-y-2">{waypoints.map((place, index) => <li key={`${place.lat}-${place.lon}`} className="flex items-center justify-between gap-2 text-sm"><span className="min-w-0 break-words">{index + 1}. {place.label}</span><button type="button" className="min-h-11 shrink-0 rounded-full border border-line px-3 text-xs" aria-label={`Remover parada ${place.label}`} onClick={() => setWaypoints((current) => current.filter((_, position) => position !== index))}>Remover</button></li>)}</ol> : null}
+                {waypoints.length >= 8 ? <p className="text-xs text-caution">Limite de oito paradas. Remova uma antes de adicionar outra.</p> : null}
+              </div>
               {searchError ? <p className="text-sm text-caution" role="alert">{searchError}</p> : null}
               {searchResults.length ? (
                 <ul className="space-y-2" aria-label="Resultados da busca">
@@ -360,15 +391,25 @@ export function TripSetupDialog({
                 </button>
               </div>
               <label className={labelClass}>
-                Nome do veículo / versão
-                <input className={fieldClass} value={vehicle.name} maxLength={80} onChange={(event) => { setVehicle({ ...vehicle, name: event.currentTarget.value }); setVehicleLookupSource(null); }} />
+                Marca, modelo e versão
+                <input className={fieldClass} value={vehicle.name} maxLength={80} placeholder="Ex.: Yamaha NMAX 160 ABS" onChange={(event) => updateIdentity(event.currentTarget.value, vehicleYear)} />
+                <span className="mt-1 block text-xs text-muted">Informe o nome comercial completo, sem ano. A versão/motor ajuda a identificar tanque e consumo corretos.</span>
               </label>
-              <label className={labelClass}>
-                Ano de fabricação/modelo
-                <input className={fieldClass} type="number" min="1950" max="2035" step="1" value={Number.isFinite(vehicleYear) ? vehicleYear : ""} aria-invalid={!validYear} onChange={(event) => { setVehicleYear(event.currentTarget.valueAsNumber); setVehicleLookupSource(null); }} />
-              </label>
-              <button type="button" onClick={() => void lookupSpecs()} disabled={vehicleLookupLoading || vehicle.name.trim().length < 2 || !validYear} className="min-h-11 rounded-full border border-primary px-4 text-sm text-primary disabled:opacity-50">
-                {vehicleLookupLoading ? "Pesquisando fontes oficiais…" : vehicleLookupError ? "Tentar novamente — dados oficiais" : "Buscar dados oficiais com IA"}
+              <VehicleNameSuggestions value={vehicle.name} vehicleClass={vehicleClass} onSelect={name => updateIdentity(name, vehicleYear)} />
+              <div className="grid grid-cols-2 gap-3">
+                <label className={labelClass}>
+                  Ano do modelo
+                  <input className={fieldClass} type="number" min="1950" max="2035" step="1" placeholder="Ex.: 2026" value={Number.isFinite(vehicleYear) ? vehicleYear : ""} aria-invalid={!validYear} onChange={(event) => updateIdentity(vehicle.name, event.currentTarget.valueAsNumber)} />
+                </label>
+                <label className={labelClass}>
+                  Ano de fabricação (opcional)
+                  <input className={fieldClass} type="number" min="1950" max="2035" step="1" placeholder="Ex.: 2025" value={manufactureYearText} onChange={(event) => setManufactureYearText(event.currentTarget.value)} />
+                </label>
+              </div>
+              <p className="text-xs text-muted">Confira modelo, versão, ano e combustível antes de confirmar. A pesquisa preenche os campos encontrados; limite de 2 consultas por hora e 5 em 24 horas.</p>
+              {identityError ? <p className="text-sm text-caution" role="alert">{identityError}</p> : null}
+              <button type="button" onClick={() => void lookupSpecs()} disabled={vehicleLookupLoading || !!identityError} className="min-h-11 rounded-full border border-primary px-4 text-sm text-primary disabled:opacity-50">
+                {vehicleLookupLoading ? "Pesquisando especificações…" : vehicleLookupError ? "Tentar novamente — preencher dados" : "Confirmar veículo e preencher dados"}
               </button>
               <ResearchFeedback state={vehicleLookupLoading ? "loading" : vehicleLookupError ? "error" : vehicleLookupSource ? "success" : null}>
                 {vehicleLookupLoading ? <p>Conferindo fabricante e fontes oficiais para o ano e combustível escolhidos…</p> : null}
@@ -377,6 +418,7 @@ export function TripSetupDialog({
                   <p>Dados encontrados: {vehicleLookupSource.note} <a className="underline" href={vehicleLookupSource.sourceUrl} target="_blank" rel="noreferrer">Fonte: {vehicleLookupSource.sourceName}</a></p>
                   {vehicleLookupSource.tankLiters === null ? <p className="text-caution">Tanque oficial não encontrado; mantivemos o valor manual.</p> : vehicleLookupSource.tankSourceUrl ? <a className="block underline" href={vehicleLookupSource.tankSourceUrl} target="_blank" rel="noreferrer">Fonte do tanque</a> : null}
                   {vehicleLookupSource.consumptionKmPerL === null ? <p className="text-caution">Consumo oficial não encontrado; mantivemos o valor manual. Nenhum consumo foi estimado como oficial.</p> : vehicleLookupSource.consumptionSourceUrl ? <a className="block underline" href={vehicleLookupSource.consumptionSourceUrl} target="_blank" rel="noreferrer">Fonte do consumo</a> : null}
+                  {vehicleLookupSource.reserveSourceUrl ? <a className="block underline" href={vehicleLookupSource.reserveSourceUrl} target="_blank" rel="noreferrer">Fonte da reserva</a> : <p className="text-caution">Reserva não verificada para este modelo/ano. Informe o combustível utilizável antes da reserva manualmente.</p>}
                 </div>
               ) : null}
               {vehicleLookupError ? <p>{vehicleLookupError}</p> : null}
@@ -386,12 +428,17 @@ export function TripSetupDialog({
                 <select
                   className={fieldClass}
                   value={vehicle.fuelType}
-                  onChange={(event) =>
-                    setVehicle({
-                      ...vehicle,
-                      fuelType: event.currentTarget.value as VehicleProfile["fuelType"],
-                    })
-                  }
+                  onChange={(event) => {
+                    const fuelType = event.currentTarget.value as VehicleProfile["fuelType"];
+                    setVehicle((current) => ({
+                      ...current,
+                      fuelType,
+                      consumptionKmPerL: Number.NaN,
+                      tankLiters: Number.NaN,
+                      usableLiters: Number.NaN,
+                      fuelPricePerL: Number.NaN,
+                    }));
+                  }}
                 >
                   <option value="gasoline">Gasolina</option>
                   <option value="ethanol">Etanol</option>
@@ -400,24 +447,24 @@ export function TripSetupDialog({
               </label>
               <div className="grid grid-cols-2 gap-3">
                 <label className={labelClass}>
-                  Consumo (km/L)
-                  <input className={fieldClass} type="number" min="0.1" max="100" step="0.1" value={vehicle.consumptionKmPerL} onChange={(event) => setVehicle({ ...vehicle, consumptionKmPerL: Number(event.currentTarget.value) })} />
+                  Consumo (km/L) <span className="text-red-500">*</span>
+                  <input className={fieldClass} type="number" min="0.1" max="100" step="0.1" value={Number.isFinite(vehicle.consumptionKmPerL) ? vehicle.consumptionKmPerL : ""} onChange={(event) => { ++vehicleRequestId.current; setVehicleLookupLoading(false); setVehicleLookupSource(null); setVehicle({...vehicle, consumptionKmPerL: Number(event.currentTarget.value) }); }} />
                 </label>
                 <label className={labelClass}>
-                  Preço manual/L (R$)
-                  <input className={fieldClass} type="number" min="0.01" max="1000" step="0.01" value={vehicle.fuelPricePerL} onChange={(event) => setVehicle({ ...vehicle, fuelPricePerL: Number(event.currentTarget.value) })} />
+                  Preço manual/L (R$) <span className="text-red-500">*</span>
+                  <input className={fieldClass} type="number" min="0.01" max="1000" step="0.01" value={Number.isFinite(vehicle.fuelPricePerL) ? vehicle.fuelPricePerL : ""} onChange={(event) => { ++vehicleRequestId.current; setVehicleLookupLoading(false); setVehicleLookupSource(null); setVehicle({...vehicle, fuelPricePerL: event.currentTarget.value === "" ? Number.NaN : Number(event.currentTarget.value) }); }} />
                 </label>
                 <label className={labelClass}>
-                  Tanque (L)
-                  <input className={fieldClass} type="number" min="1" max="500" step="0.1" value={vehicle.tankLiters} onChange={(event) => setVehicle({ ...vehicle, tankLiters: Number(event.currentTarget.value) })} />
+                  Tanque (L) <span className="text-red-500">*</span>
+                  <input className={fieldClass} type="number" min="1" max="500" step="0.1" value={Number.isFinite(vehicle.tankLiters) ? vehicle.tankLiters : ""} onChange={(event) => { ++vehicleRequestId.current; setVehicleLookupLoading(false); setVehicleLookupSource(null); setVehicle({...vehicle, tankLiters: event.currentTarget.valueAsNumber, usableLiters: Number.NaN }); }} />
                 </label>
                 <label className={labelClass}>
-                  Combustível utilizável (L)
-                  <input className={fieldClass} type="number" min="0.1" max={vehicle.tankLiters} step="0.1" value={vehicle.usableLiters} onChange={(event) => setVehicle({ ...vehicle, usableLiters: Number(event.currentTarget.value) })} />
+                  Combustível utilizável (L) <span className="text-muted">(opcional)</span>
+                  <input className={fieldClass} type="number" min="0.1" max={Number.isFinite(vehicle.tankLiters) ? vehicle.tankLiters : undefined} step="0.1" value={Number.isFinite(vehicle.usableLiters) ? vehicle.usableLiters : ""} onChange={(event) => { ++vehicleRequestId.current; setVehicleLookupLoading(false); setVehicleLookupSource(null); setVehicle({...vehicle, usableLiters: Number(event.currentTarget.value) }); }} />
                 </label>
               </div>
               <p className="text-xs text-muted">
-                Valores iniciais são referências editáveis; confira as fontes retornadas. Após calcular a rota, pesquisamos o preço automaticamente. Se a pesquisa falhar, mantemos o preço manual.
+                Valores iniciais são referências editáveis; confira as fontes retornadas. Após calcular a rota, você pode solicitar uma pesquisa de preços. Se a pesquisa falhar, mantemos o preço manual.
               </p>
 
               <h3 className="pt-2 font-medium">Seu ritmo</h3>

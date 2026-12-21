@@ -25,6 +25,24 @@ const officialUrl = httpsUrl.refine((value) => {
   const host = new URL(value).hostname;
   return officialDomains.some((domain) => host === domain || host.endsWith(`.${domain}`));
 });
+// Identifiable editorial automotive sources, not manufacturer or government declarations.
+const secondaryDomains = ["quatrorodas.abril.com.br"];
+const vehicleSourceUrl = officialUrl.or(httpsUrl.refine((value) => {
+  const host = new URL(value).hostname;
+  return secondaryDomains.some((domain) => host === domain || host.endsWith(`.${domain}`));
+}));
+export function isSecondaryVehicleSource(value: string): boolean {
+  const host = new URL(value).hostname;
+  return secondaryDomains.some((domain) => host === domain || host.endsWith(`.${domain}`));
+}
+// Conflicting manufacturers cannot jointly document one vehicle, even if both are official sites.
+function manufacturerSource(value: string): string | null {
+  const host = new URL(value).hostname;
+  if (host === "gov.br" || host.endsWith(".gov.br")) return null;
+  const domain = officialDomains.filter((candidate) => host === candidate || host.endsWith(`.${candidate}`))
+    .sort((a, b) => b.length - a.length)[0];
+  return domain ?? null;
+}
 const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
@@ -49,17 +67,28 @@ export const fuelLookupInputSchema = z.object({
 const vehicleSpecsSchema = z.object({
   vehicleName: z.string().trim().min(1).max(120),
   year: z.number().int().min(1950).max(2035),
+  // Legacy direct parser callers can omit class; research never accepts it as an identity match.
+  vehicleClass: z.enum(["car", "motorcycle"]).nullable().default(null),
   tankLiters: z.number().positive().max(500).nullable(),
   consumptionKmPerL: z.number().positive().max(200).nullable(),
+  reserveLiters: z.number().positive().max(500).nullable().default(null),
+  reserveSourceUrl: vehicleSourceUrl.nullable().default(null),
   fuelType: z.enum(["gasoline", "ethanol", "diesel"]),
   sourceName: z.string().trim().min(1).max(160),
-  sourceUrl: officialUrl,
-  tankSourceUrl: officialUrl.nullable(),
-  consumptionSourceUrl: officialUrl.nullable(),
+  sourceUrl: vehicleSourceUrl,
+  tankSourceUrl: vehicleSourceUrl.nullable(),
+  consumptionSourceUrl: vehicleSourceUrl.nullable(),
   note: z.string().trim().min(1).max(600),
-}).refine((data) => data.tankLiters !== null || data.consumptionKmPerL !== null)
+}).refine((data) => data.tankLiters !== null || data.consumptionKmPerL !== null || data.reserveLiters !== null)
   .refine((data) => (data.tankLiters === null) === (data.tankSourceUrl === null))
-  .refine((data) => (data.consumptionKmPerL === null) === (data.consumptionSourceUrl === null));
+  .refine((data) => (data.consumptionKmPerL === null) === (data.consumptionSourceUrl === null))
+  .refine((data) => (data.reserveLiters === null) === (data.reserveSourceUrl === null))
+  .refine((data) => data.reserveLiters === null || data.tankLiters === null || data.reserveLiters < data.tankLiters)
+  .refine((data) => {
+    const owners = [data.sourceUrl, data.tankSourceUrl, data.consumptionSourceUrl, data.reserveSourceUrl]
+      .filter((url): url is string => url !== null).map(manufacturerSource).filter((owner): owner is string => owner !== null);
+    return new Set(owners).size <= 1;
+  });
 export const fuelStationSchema = geometryPointSchema.extend({
   name: z.string().trim().min(1).max(120),
   location: z.string().trim().min(1).max(160),

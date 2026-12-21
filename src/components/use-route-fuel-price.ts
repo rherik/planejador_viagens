@@ -24,17 +24,18 @@ export function useRouteFuelPrice({
   manualPriceRevision: React.RefObject<number>;
   onApply: (price: number, fuel: FuelKind, manualRevision: number) => void;
 }) {
-  const [attempt, setAttempt] = useState(0);
+  const [requested, setRequested] = useState<{ signature: string; attempt: number } | null>(null);
   const [state, setState] = useState<ResearchState | null>(null);
   const requestId = useRef(0);
-  const key = JSON.stringify([routeSignature, fuelType, route?.signature, routeLoading, attempt]);
+  const signature = JSON.stringify([routeSignature, fuelType]);
+  const key = JSON.stringify([signature, route?.signature, routeLoading, requested?.attempt]);
   const eligible = Boolean(origin && destination && fuelType && route && !routeLoading && route.signature === routeSignature && route.distanceMeters > 0 && route.geometry.length >= 2);
 
   useEffect(() => {
     const requests = requestId;
     const id = ++requests.current;
     setState(null);
-    if (!eligible || !origin || !destination || !fuelType || !route) return;
+    if (!eligible || requested?.signature !== signature || !origin || !destination || !fuelType || !route) return;
     // A short stability window coalesces route/GPS updates before paid research.
     const timer = window.setTimeout(() => {
       const revision = manualPriceRevision.current;
@@ -70,8 +71,8 @@ export function useRouteFuelPrice({
   return {
     lookup: current?.lookup ?? null,
     message: current?.message ?? null,
-    loading: eligible && (!current || current.loading),
+    loading: eligible && requested?.signature === signature && (!current || current.loading),
     canRetry: eligible,
-    retry: () => setAttempt(value => value + 1),
+    retry: () => setRequested(value => ({signature, attempt: (value?.attempt ?? 0) + 1})),
   };
 }

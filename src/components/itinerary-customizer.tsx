@@ -1,8 +1,14 @@
+import { VehicleNameSuggestions } from "@/components/vehicle-name-suggestions";
 import { Download, Sparkles, TriangleAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ResearchFeedback } from "@/components/research-feedback";
 import type { Stop } from "@/data/route";
-import type { VehiclePresetId } from "@/data/vehicles";
 import type { AIProvider, ItineraryAIOutput } from "@/lib/itinerary-ai-core";
 import type { VehicleProfile } from "@/lib/route-costs";
+import { vehicleIdentityError } from "@/lib/vehicle-identity";
+import { findVehicleSpecs } from "@/lib/vehicle-fuel-lookup";
+import type { VehicleSpecsLookup } from "@/lib/vehicle-fuel-ai";
+import { applyResearchedVehicleSpecs } from "@/lib/vehicle-specs-application";
 
 type Props = {
   routeLabel: string;
@@ -14,10 +20,11 @@ type Props = {
   onToggleExcludedStop: (id: string, checked: boolean) => void;
   preferredOvernightStopId: string | null;
   onOvernightChange: (id: string | null) => void;
-  vehiclePresetId: VehiclePresetId;
   vehicle: VehicleProfile;
-  onVehiclePresetChange: (id: VehiclePresetId) => void;
+  onVehicleClassChange: (vehicleClass: VehicleProfile["vehicleClass"]) => void;
   onVehicleChange: (vehicle: VehicleProfile) => void;
+  safetyMarginPercent: number;
+  onSafetyMarginChange: (percent: number) => void;
   lodgingCostsText: string;
   onLodgingCostsChange: (value: string) => void;
   packingText: string;
@@ -48,10 +55,11 @@ export function ItineraryCustomizer({
   onToggleExcludedStop,
   preferredOvernightStopId,
   onOvernightChange,
-  vehiclePresetId,
   vehicle,
-  onVehiclePresetChange,
+  onVehicleClassChange,
   onVehicleChange,
+  safetyMarginPercent,
+  onSafetyMarginChange,
   lodgingCostsText,
   onLodgingCostsChange,
   packingText,
@@ -68,11 +76,61 @@ export function ItineraryCustomizer({
   onDownloadPdf,
 }: Props) {
   const overnightOptions = availableStops.filter((stop) => stop.kinds.includes("sleep"));
-  const isSimulationVehicle = vehiclePresetId === "civic-simulation";
+  const identityError = vehicleIdentityError(vehicle.name, vehicle.vehicleYear ?? Number.NaN, vehicle.manufactureYear);
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [lookupSource, setLookupSource] = useState<VehicleSpecsLookup | null>(null);
+  const lookupRequestId = useRef(0);
+  const latestVehicle = useRef({ vehicle, onVehicleChange });
+  useEffect(() => { latestVehicle.current = { vehicle, onVehicleChange }; }, [vehicle, onVehicleChange]);
+
+  useEffect(() => {
+    const requests = lookupRequestId;
+    ++requests.current;
+    setLookupLoading(false);
+    setLookupError(null);
+    setLookupSource(null);
+    return () => { ++requests.current; };
+  }, [vehicle.name, vehicle.vehicleYear, vehicle.vehicleClass, vehicle.fuelType]);
+
+  const lookupVehicle = async () => {
+    if (identityError || lookupLoading) return;
+    const requestId = ++lookupRequestId.current;
+    setLookupLoading(true);
+    setLookupError(null);
+    setLookupSource(null);
+    try {
+      const result = await findVehicleSpecs({ data: {
+        vehicleName: vehicle.name,
+        year: vehicle.vehicleYear!,
+        vehicleClass: vehicle.vehicleClass,
+        fuelType: vehicle.fuelType,
+      } });
+      if (requestId !== lookupRequestId.current) return;
+      if (!result.ok) {
+        setLookupError(result.message);
+        return;
+      }
+      const latest = latestVehicle.current;
+      const updated = applyResearchedVehicleSpecs(latest.vehicle, result.specs);
+      latest.onVehicleChange(updated);
+      setLookupSource(result.specs);
+    } catch (error) {
+      if (requestId === lookupRequestId.current) {
+        setLookupError(error instanceof Error ? error.message : "Pesquisa indisponível; preencha os campos manualmente.");
+      }
+    } finally {
+      if (requestId === lookupRequestId.current) setLookupLoading(false);
+    }
+  };
 
   const updateNumber = (key: keyof VehicleProfile, raw: string) => {
+    ++lookupRequestId.current;
+    setLookupLoading(false);
+    setLookupSource(null);
+    setLookupError(null);
     const value = raw === "" ? Number.NaN : Number(raw);
-    onVehicleChange({ ...vehicle, [key]: value });
+    onVehicleChange({ ...vehicle, [key]: value, ...(key === "tankLiters" && !Object.is(value, vehicle.tankLiters) ? { usableLiters: Number.NaN } : {}) });
   };
 
   return (
@@ -92,33 +150,56 @@ export function ItineraryCustomizer({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button
                 type="button"
-                aria-pressed={vehiclePresetId === "himalayan-411"}
-                onClick={() => onVehiclePresetChange("himalayan-411")}
-                className={`min-h-12 rounded-xl border px-3 py-2 text-left text-sm ${vehiclePresetId === "himalayan-411" ? "border-primary bg-surface text-fg" : "border-line bg-bg text-muted"}`}
+                aria-pressed={vehicle.vehicleClass === "motorcycle"}
+                onClick={() => onVehicleClassChange("motorcycle")}
+                className={`min-h-12 rounded-xl border px-3 py-2 text-left text-sm ${vehicle.vehicleClass === "motorcycle" ? "border-primary bg-surface text-fg" : "border-line bg-bg text-muted"}`}
               >
-                Himalayan 411 · motocicleta
+                Moto
               </button>
               <button
                 type="button"
-                aria-pressed={vehiclePresetId === "civic-simulation"}
-                onClick={() => onVehiclePresetChange("civic-simulation")}
-                className={`min-h-12 rounded-xl border px-3 py-2 text-left text-sm ${vehiclePresetId === "civic-simulation" ? "border-primary bg-surface text-fg" : "border-line bg-bg text-muted"}`}
+                aria-pressed={vehicle.vehicleClass === "car"}
+                onClick={() => onVehicleClassChange("car")}
+                className={`min-h-12 rounded-xl border px-3 py-2 text-left text-sm ${vehicle.vehicleClass === "car" ? "border-primary bg-surface text-fg" : "border-line bg-bg text-muted"}`}
               >
-                Carro · Honda Civic (simulação)
+                Carro
               </button>
             </div>
 
             <label className={`${labelClass} mt-4`}>
-              Nome do veículo
+              Marca, modelo e versão
               <input
                 className={`${fieldClass} mt-1`}
                 maxLength={80}
+                placeholder="Ex.: Yamaha NMAX 160 ABS (sem ano)"
                 value={vehicle.name}
-                onChange={(event) =>
-                  onVehicleChange({ ...vehicle, name: event.currentTarget.value })
-                }
+                onChange={(event) => onVehicleChange({ ...vehicle, name: event.currentTarget.value })}
               />
             </label>
+            <VehicleNameSuggestions value={vehicle.name} vehicleClass={vehicle.vehicleClass} onSelect={name => onVehicleChange({ ...vehicle, name })} />
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <label className={labelClass}>Ano do modelo
+                <input className={`${fieldClass} mt-1`} type="number" min="1950" max="2035" step="1" placeholder="Ex.: 2026" value={Number.isFinite(vehicle.vehicleYear) ? vehicle.vehicleYear : ""} onChange={(event) => updateNumber("vehicleYear", event.currentTarget.value)} />
+              </label>
+              <label className={labelClass}>Ano de fabricação (opcional)
+                <input className={`${fieldClass} mt-1`} type="number" min="1950" max="2035" step="1" placeholder="Ex.: 2025" value={Number.isFinite(vehicle.manufactureYear) ? vehicle.manufactureYear : ""} onChange={(event) => onVehicleChange({ ...vehicle, manufactureYear: event.currentTarget.value === "" ? undefined : Number(event.currentTarget.value) })} />
+              </label>
+            </div>
+            <p className="mt-2 text-xs text-muted">Confira versão, ano e combustível antes de confirmar. A pesquisa preenche os campos encontrados; limite de 2 consultas por hora e 5 em 24 horas.</p>
+            {identityError ? <p className="mt-2 text-sm text-caution" role="alert">{identityError}</p> : null}
+            <button type="button" onClick={() => void lookupVehicle()} disabled={lookupLoading || !!identityError} className="mt-2 min-h-11 rounded-full border border-primary px-4 text-xs text-primary disabled:opacity-50">
+              {lookupLoading ? "Pesquisando especificações…" : lookupError ? "Tentar novamente — preencher dados" : "Confirmar veículo e preencher dados"}
+            </button>
+            <ResearchFeedback state={lookupLoading ? "loading" : lookupError ? "error" : lookupSource ? "success" : null}>
+              {lookupLoading ? <p>Conferindo modelo, ano, combustível e fontes oficiais…</p> : null}
+              {lookupError ? <p>{lookupError} Seus dados manuais foram preservados.</p> : null}
+              {lookupSource ? <div className="space-y-2">
+                <p>Dados encontrados: {lookupSource.note} <a href={lookupSource.sourceUrl} target="_blank" rel="noreferrer" className="underline">Fonte: {lookupSource.sourceName}</a></p>
+                {lookupSource.tankSourceUrl ? <a href={lookupSource.tankSourceUrl} target="_blank" rel="noreferrer" className="block underline">Fonte do tanque</a> : <p>Tanque oficial não encontrado; informe manualmente.</p>}
+                {lookupSource.consumptionSourceUrl ? <a href={lookupSource.consumptionSourceUrl} target="_blank" rel="noreferrer" className="block underline">Fonte do consumo</a> : <p>Consumo oficial não encontrado; informe manualmente.</p>}
+                {lookupSource.reserveSourceUrl ? <a href={lookupSource.reserveSourceUrl} target="_blank" rel="noreferrer" className="block underline">Fonte da reserva</a> : <p>Reserva não verificada: informe o combustível utilizável antes da reserva; não adotamos um percentual genérico.</p>}
+              </div> : null}
+            </ResearchFeedback>
             <div className="mt-3 grid grid-cols-2 gap-3">
               <label className={labelClass}>
                 Combustível
@@ -138,7 +219,7 @@ export function ItineraryCustomizer({
                 </select>
               </label>
               <label className={labelClass}>
-                Consumo médio (km/L)
+                Consumo médio (km/L) <span className="text-red-500">*</span>
                 <input
                   className={`${fieldClass} mt-1`}
                   type="number"
@@ -152,7 +233,7 @@ export function ItineraryCustomizer({
                 />
               </label>
               <label className={labelClass}>
-                Tanque (L)
+                Tanque (L) <span className="text-red-500">*</span>
                 <input
                   className={`${fieldClass} mt-1`}
                   type="number"
@@ -164,7 +245,7 @@ export function ItineraryCustomizer({
                 />
               </label>
               <label className={labelClass}>
-                Combustível utilizável (L)
+                Combustível utilizável (L) <span className="text-muted">(opcional)</span>
                 <input
                   className={`${fieldClass} mt-1`}
                   type="number"
@@ -176,7 +257,7 @@ export function ItineraryCustomizer({
                 />
               </label>
               <label className={`${labelClass} col-span-2`}>
-                Preço estimado por litro (R$)
+                Preço estimado por litro (R$) <span className="text-red-500">*</span>
                 <input
                   className={`${fieldClass} mt-1`}
                   type="number"
@@ -188,12 +269,11 @@ export function ItineraryCustomizer({
                 />
               </label>
             </div>
-            {isSimulationVehicle ? (
-              <p className="mt-3 rounded-lg bg-surface px-3 py-2 text-xs text-muted">
-                Valores iniciais são referências editáveis; confira as fontes retornadas para o
-                ano, motor e combustível do seu veículo.
-              </p>
-            ) : null}
+            <label className={`${labelClass} mt-3`}>
+              Margem de segurança do consumo (%)
+              <input type="number" min="0" max="50" step="5" className={`${fieldClass} mt-1`} value={safetyMarginPercent} onChange={(event) => onSafetyMarginChange(event.currentTarget.valueAsNumber)} />
+            </label>
+            <p className="mt-2 text-xs text-muted">Informe o volume utilizável antes da reserva do modelo e ano escolhido. A margem reduz a autonomia de planejamento, não altera os litros consumidos nem o preço por litro.</p>
           </fieldset>
 
           <fieldset className="rounded-2xl border border-line bg-bg p-4 sm:p-5">

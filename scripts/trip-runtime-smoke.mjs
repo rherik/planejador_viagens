@@ -24,7 +24,7 @@ try {
     const response = await page.goto(base, { waitUntil: "domcontentloaded" });
     assert.equal(response?.status(), 200);
     await page.getByRole("dialog").waitFor();
-    await page.getByLabel("Ano de fabricação/modelo").waitFor();
+    await page.getByLabel("Ano do modelo").waitFor();
     await page.screenshot({ path: join(outDir, `modal-${viewport.width}.png`) });
     if (process.env.QA_EXPECT_UNCONFIGURED_AI === "1") {
       await page.getByRole("button", { name: "Buscar dados oficiais com IA", exact: true }).click();
@@ -44,7 +44,7 @@ try {
         version: 1, originMode: "manual", origin: { label: "Rio de Janeiro, RJ", lat: -22.91, lon: -43.17 },
         destination: { label: "Paraty, RJ", lat: -23.22, lon: -44.71 },
         vehicle: { name: "Veículo de teste manual", vehicleYear: 2022, vehicleClass: "car", fuelType: "gasoline", consumptionKmPerL: 10, tankLiters: 50, usableLiters: 45, fuelPricePerL: 6.4 },
-        departureAt: "2026-12-16T08:00", daylightOnly: true, extraMinutes: 0, autoUpdateLocation: false,
+        departureAt: new Date(Date.now()+2*60*60*1000).toISOString().slice(0,16), daylightOnly: true, extraMinutes: 0, autoUpdateLocation: false,
       }));
     });
     await page.reload({ waitUntil: "domcontentloaded" });

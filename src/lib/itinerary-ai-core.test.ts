@@ -82,6 +82,35 @@ test("defaults to a supported Groq model when no model is configured", async () 
   assert.equal(requestedModel, "openai/gpt-oss-20b");
 });
 
+test("falls back to Gemini when Groq fails and keeps the validated itinerary", async () => {
+  const calls: string[] = [];
+  const result = await generateItineraryWithFallback(input,
+    {GROQ_API_KEY:"groq-test",GEMINI_API_KEY:"gemini-test",localFallbackEnabled:false},
+    async (url, init) => {
+      calls.push(String(url));
+      if (String(url).includes("api.groq.com")) return new Response("unavailable",{status:503});
+      assert.match(String(url), /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-3-flash-preview:generateContent/);
+      assert.equal(new Headers(init?.headers).get("x-goog-api-key"), "gemini-test");
+      const body = JSON.parse(String(init?.body));
+      assert.ok(body.contents[0].parts[0].text.includes("availableStops"));
+      return new Response(JSON.stringify({candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify(validOutput)}]}}]}));
+    });
+  assert.equal(result.ok, true);
+  assert.equal(result.provider, "gemini");
+  assert.equal(result.usedFallback, true);
+  assert.deepEqual(result.itinerary.stopIds, validOutput.stopIds);
+  assert.equal(calls.length, 2);
+});
+
+test("Gemini alone works on a deployment without Groq or a local server", async () => {
+  const result = await generateItineraryWithFallback(input,
+    {GEMINI_API_KEY:"gemini-test",localFallbackEnabled:false},
+    async () => new Response(JSON.stringify({candidates:[{finishReason:"STOP",content:{parts:[{text:JSON.stringify(validOutput)}]}}]})));
+  assert.equal(result.ok, true);
+  assert.equal(result.provider, "gemini");
+  assert.equal(result.usedFallback, false);
+});
+
 test("falls back once to the local model when Groq is unavailable", async () => {
   const calls: Array<{ url: string; init?: RequestInit }> = [];
   const result = await generateItineraryWithFallback(

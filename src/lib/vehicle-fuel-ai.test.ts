@@ -28,6 +28,15 @@ test("rejects official values without their own official source", () => {
   assert.throws(() => parseVehicleSpecs({ ...specs, sourceUrl: "javascript:alert(1)" }));
 });
 
+test("accepts identifiable secondary source only when attached to the consumption value", () => {
+  const article = "https://quatrorodas.abril.com.br/testes/himalayan-411-2022";
+  const documented = { ...specs, sourceName: "Quatro Rodas (fonte secundária)", consumptionKmPerL: 26,
+    consumptionSourceUrl: article };
+  assert.equal(parseVehicleSpecs(documented).consumptionKmPerL, 26);
+  assert.throws(() => parseVehicleSpecs({ ...documented, consumptionSourceUrl: null, sourceUrl: article }));
+  assert.throws(() => parseVehicleSpecs({ ...documented, consumptionSourceUrl: "https://blog.example/teste" }));
+});
+
 test("fuel prices require dated and geolocated stations", () => {
   const estimate = parseFuelEstimate({
     averagePriceBRL: 6.19, fuelType: "gasoline", sampledAt: "2026-12-14",

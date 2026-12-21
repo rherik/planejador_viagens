@@ -12,6 +12,7 @@ import { grokPwaPlugin } from "./scripts/grok-pwa-plugin.mjs";
 import { appEnvPlugin } from "./scripts/app-env-plugin.mjs";
 // @ts-expect-error JS helper alongside the TS Vite config
 import { applyServerEnvironment } from "./scripts/server-env.mjs";
+import { seoConfig, writeSeoFiles } from "./scripts/seo-config.mjs";
 import { isMigrationFile } from "./scripts/migration-plan.mjs";
 
 /** The files `src/lib/db.ts` globs — same directory, same non-recursive scope. */
@@ -148,12 +149,18 @@ function authPopupPlugin(): Plugin {
 // The dev server starts once `src/router.tsx` and `src/routes/` exist — see
 // AGENTS.md § "First scaffold".
 export default defineConfig(({ command, isPreview, mode }) => {
+  const fileEnv = loadEnv(mode, process.cwd(), "");
   if (command === "serve") {
-    const fileEnv = loadEnv(mode, process.cwd(), "");
     applyServerEnvironment(process.env, fileEnv);
   }
 
+  const seo = seoConfig({ ...fileEnv, ...process.env }, command, mode);
+  writeSeoFiles(process.cwd(), seo);
   return {
+    define: {
+      "import.meta.env.VITE_PUBLIC_SITE_URL": JSON.stringify(seo.origin),
+      "import.meta.env.VITE_SEO_INDEXABLE": JSON.stringify(String(seo.indexable)),
+    },
     server: {
       host: "0.0.0.0",
       port: 8080,

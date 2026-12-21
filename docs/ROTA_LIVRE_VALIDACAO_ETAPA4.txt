@@ -1,0 +1,362 @@
+TAP version 13
+# Subtest: injects before </head>
+ok 1 - injects before </head>
+  ---
+  duration_ms: 5.00193
+  type: 'test'
+  ...
+# Subtest: injects the extensions script without a project id
+ok 2 - injects the extensions script without a project id
+  ---
+  duration_ms: 0.766097
+  type: 'test'
+  ...
+# Subtest: injects project id on the script and meta when provided
+ok 3 - injects project id on the script and meta when provided
+  ---
+  duration_ms: 0.497044
+  type: 'test'
+  ...
+# Subtest: does not duplicate grok:app_id
+ok 4 - does not duplicate grok:app_id
+  ---
+  duration_ms: 1.872867
+  type: 'test'
+  ...
+# Subtest: omits x:creator tags without both creator values
+ok 5 - omits x:creator tags without both creator values
+  ---
+  duration_ms: 2.836187
+  type: 'test'
+  ...
+# Subtest: injects x:creator tags when both creator values are set
+ok 6 - injects x:creator tags when both creator values are set
+  ---
+  duration_ms: 0.581557
+  type: 'test'
+  ...
+# Subtest: escapes x:creator values
+ok 7 - escapes x:creator values
+  ---
+  duration_ms: 0.286761
+  type: 'test'
+  ...
+# Subtest: does not duplicate x:creator tags
+ok 8 - does not duplicate x:creator tags
+  ---
+  duration_ms: 1.015111
+  type: 'test'
+  ...
+# Subtest: platform chrome overwrites share-card metas and always sets og:title
+ok 9 - platform chrome overwrites share-card metas and always sets og:title
+  ---
+  duration_ms: 0.81526
+  type: 'test'
+  ...
+# Subtest: does not duplicate twitter:card or og:title
+ok 10 - does not duplicate twitter:card or og:title
+  ---
+  duration_ms: 1.231865
+  type: 'test'
+  ...
+# Subtest: a baked site.image is treated as a custom card
+ok 11 - a baked site.image is treated as a custom card
+  ---
+  duration_ms: 1.302363
+  type: 'test'
+  ...
+# Subtest: baked identity does not need a workspace filesystem
+ok 12 - baked identity does not need a workspace filesystem
+  ---
+  duration_ms: 0.674843
+  type: 'test'
+  ...
+# Subtest: a public card file wins over a baked site without card=custom
+ok 13 - a public card file wins over a baked site without card=custom
+  ---
+  duration_ms: 1.119902
+  type: 'test'
+  ...
+# Subtest: public/og.png wins when jpg is absent
+ok 14 - public/og.png wins when jpg is absent
+  ---
+  duration_ms: 0.969068
+  type: 'test'
+  ...
+# Subtest: resolveOgCardAsset: disk file, then bake, then empty (placeholder)
+ok 15 - resolveOgCardAsset: disk file, then bake, then empty (placeholder)
+  ---
+  duration_ms: 1.474844
+  type: 'test'
+  ...
+# Subtest: snapshotOgIdentity stamps card=custom from a public card file
+ok 16 - snapshotOgIdentity stamps card=custom from a public card file
+  ---
+  duration_ms: 1.725422
+  type: 'test'
+  ...
+# Subtest: snapshotOgIdentity stamps banner from public/x-banner.jpg
+ok 17 - snapshotOgIdentity stamps banner from public/x-banner.jpg
+  ---
+  duration_ms: 1.358871
+  type: 'test'
+  ...
+# Subtest: emits x:game:image for a public host when site.banner is set
+ok 18 - emits x:game:image for a public host when site.banner is set
+  ---
+  duration_ms: 0.293917
+  type: 'test'
+  ...
+# Subtest: does not emit x:game:image without a public host or banner
+ok 19 - does not emit x:game:image without a public host or banner
+  ---
+  duration_ms: 0.351664
+  type: 'test'
+  ...
+# Subtest: site title Grok App is a real name, not a sentinel
+ok 20 - site title Grok App is a real name, not a sentinel
+  ---
+  duration_ms: 0.378907
+  type: 'test'
+  ...
+# Subtest: published grok.me slug is still a title fallback
+ok 21 - published grok.me slug is still a title fallback
+  ---
+  duration_ms: 0.387077
+  type: 'test'
+  ...
+# Subtest: rejects Vercel system hosts as og:image origins
+ok 22 - rejects Vercel system hosts as og:image origins
+  ---
+  duration_ms: 0.252478
+  type: 'test'
+  ...
+# Subtest: published VITE_PUBLIC_HOSTNAME wins over request Host for og:image
+ok 23 - published VITE_PUBLIC_HOSTNAME wins over request Host for og:image
+  ---
+  duration_ms: 0.366739
+  type: 'test'
+  ...
+# Subtest: vercel Host without a public hostname emits no og:image
+ok 24 - vercel Host without a public hostname emits no og:image
+  ---
+  duration_ms: 0.215878
+  type: 'test'
+  ...
+# Subtest: emits og:image for a public host and prefers a custom card
+ok 25 - emits og:image for a public host and prefers a custom card
+  ---
+  duration_ms: 0.351322
+  type: 'test'
+  ...
+# Subtest: placeholder og:image appends site.color when it is 6-digit hex
+ok 26 - placeholder og:image appends site.color when it is 6-digit hex
+  ---
+  duration_ms: 0.347191
+  type: 'test'
+  ...
+# Subtest: document title entities are not double-escaped on og:title
+ok 27 - document title entities are not double-escaped on og:title
+  ---
+  duration_ms: 0.244167
+  type: 'test'
+  ...
+# Subtest: site.json title wins over the host slug
+ok 28 - site.json title wins over the host slug
+  ---
+  duration_ms: 0.357671
+  type: 'test'
+  ...
+# Subtest: injects into documents with no head element
+ok 29 - injects into documents with no head element
+  ---
+  duration_ms: 0.317341
+  type: 'test'
+  ...
+# Subtest: streaming injector matches </HEAD> case-insensitively
+ok 30 - streaming injector matches </HEAD> case-insensitively
+  ---
+  duration_ms: 0.702557
+  type: 'test'
+  ...
+# Subtest: omits the extensions script when the deployer disables it
+ok 31 - omits the extensions script when the deployer disables it
+  ---
+  duration_ms: 0.958302
+  type: 'test'
+  ...
+# Subtest: keeps the extensions script on commercial when the deployer enables it
+ok 32 - keeps the extensions script on commercial when the deployer enables it
+  ---
+  duration_ms: 0.264038
+  type: 'test'
+  ...
+# Subtest: does not duplicate the extensions script
+ok 33 - does not duplicate the extensions script
+  ---
+  duration_ms: 0.324757
+  type: 'test'
+  ...
+# Subtest: is idempotent
+ok 34 - is idempotent
+  ---
+  duration_ms: 0.241006
+  type: 'test'
+  ...
+# Subtest: uses the app name in the injected title tag
+ok 35 - uses the app name in the injected title tag
+  ---
+  duration_ms: 0.153804
+  type: 'test'
+  ...
+# Subtest: streaming injector handles </head> split across chunks
+ok 36 - streaming injector handles </head> split across chunks
+  ---
+  duration_ms: 0.705507
+  type: 'test'
+  ...
+# Subtest: streaming injector passes post-head chunks through untouched
+ok 37 - streaming injector passes post-head chunks through untouched
+  ---
+  duration_ms: 0.357635
+  type: 'test'
+  ...
+# Subtest: streaming injector falls back when no </head> is seen
+ok 38 - streaming injector falls back when no </head> is seen
+  ---
+  duration_ms: 0.193437
+  type: 'test'
+  ...
+# Subtest: detects install query
+ok 39 - detects install query
+  ---
+  duration_ms: 0.282029
+  type: 'test'
+  ...
+# Subtest: filters non-document paths
+ok 40 - filters non-document paths
+  ---
+  duration_ms: 0.284962
+  type: 'test'
+  ...
+# Subtest: strips install params from the app link
+ok 41 - strips install params from the app link
+  ---
+  duration_ms: 0.143052
+  type: 'test'
+  ...
+# Subtest: names the install page from host slug
+ok 42 - names the install page from host slug
+  ---
+  duration_ms: 0.08288
+  type: 'test'
+  ...
+# Subtest: rejects hosts that are not plain slugs
+ok 43 - rejects hosts that are not plain slugs
+  ---
+  duration_ms: 0.076768
+  type: 'test'
+  ...
+# Subtest: renders install page markup
+ok 44 - renders install page markup
+  ---
+  duration_ms: 0.413969
+  type: 'test'
+  ...
+# Subtest: escapes host-derived values in the install page
+ok 45 - escapes host-derived values in the install page
+  ---
+  duration_ms: 0.192817
+  type: 'test'
+  ...
+# Subtest: renders the manifest with the per-app name
+ok 46 - renders the manifest with the per-app name
+  ---
+  duration_ms: 0.256657
+  type: 'test'
+  ...
+# Subtest: vite config keeps the nitro serverDir wiring
+ok 47 - vite config keeps the nitro serverDir wiring
+  ---
+  duration_ms: 0.211314
+  type: 'test'
+  ...
+# Subtest: nitro middleware and its bundled assets exist
+ok 48 - nitro middleware and its bundled assets exist
+  ---
+  duration_ms: 0.256222
+  type: 'test'
+  ...
+# Subtest: vite plugin bakes og identity as a virtual module
+ok 49 - vite plugin bakes og identity as a virtual module
+  ---
+  duration_ms: 0.163399
+  type: 'test'
+  ...
+# Subtest: local static and literal dynamic imports resolve; explicit test entries exist
+ok 50 - local static and literal dynamic imports resolve; explicit test entries exist
+  ---
+  duration_ms: 22.10927
+  type: 'test'
+  ...
+# Subtest: only explicitly enabled production build with valid HTTPS origin is indexable
+ok 51 - only explicitly enabled production build with valid HTTPS origin is indexable
+  ---
+  duration_ms: 4.097377
+  type: 'test'
+  ...
+# Subtest: rejects non-origin and unsafe canonical values
+ok 52 - rejects non-origin and unsafe canonical values
+  ---
+  duration_ms: 0.656389
+  type: 'test'
+  ...
+# Subtest: sitemap only lists editorial pages and never advertises preview
+ok 53 - sitemap only lists editorial pages and never advertises preview
+  ---
+  duration_ms: 0.591774
+  type: 'test'
+  ...
+# Subtest: overwrites previous production sitemap on non-indexable build
+ok 54 - overwrites previous production sitemap on non-indexable build
+  ---
+  duration_ms: 4.507811
+  type: 'test'
+  ...
+# Subtest: copies only approved server keys from Vite file env
+ok 55 - copies only approved server keys from Vite file env
+  ---
+  duration_ms: 1.327384
+  type: 'test'
+  ...
+# Subtest: preserves explicit process environment values over file values
+ok 56 - preserves explicit process environment values over file values
+  ---
+  duration_ms: 0.187595
+  type: 'test'
+  ...
+# Subtest: ignores empty file entries
+ok 57 - ignores empty file entries
+  ---
+  duration_ms: 0.349744
+  type: 'test'
+  ...
+# Subtest: loads stage 3 secrets on the server only
+ok 58 - loads stage 3 secrets on the server only
+  ---
+  duration_ms: 0.212593
+  type: 'test'
+  ...
+1..58
+# tests 58
+# suites 0
+# pass 58
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 185.081339
+Transpilação sintática dos 9 arquivos TS/TSX alterados: 0 erros. Não equivale a typecheck completo.
+
+Diagnóstico Redis sem credenciais: falha controlada na etapa de configuração. Sem chamadas externas.
+Build/SSR, npm ci, typecheck integral, deploy e Redis real: não executados nesta etapa (dependências ausentes, credenciais e domínio não fornecidos).

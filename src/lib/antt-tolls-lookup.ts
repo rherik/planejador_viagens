@@ -1,0 +1,3 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+export const checkAnttTolls=createServerFn({method:"POST"}).validator((raw:unknown)=>z.object({geometry:z.array(z.object({lat:z.number().finite().min(-90).max(90),lon:z.number().finite().min(-180).max(180)})).min(2).max(50000),vehicle:z.enum(["car","motorcycle"])}).parse(raw)).handler(async({data})=>{try{const {verifyAnttRoute}=await import("./antt-tolls.server.ts");return {ok:true as const,result:await verifyAnttRoute(data.geometry,data.vehicle)};}catch{return {ok:false as const,message:"Não foi possível consultar a base ANTT. Tarifas não confirmadas; use o orçamento manual."};}});

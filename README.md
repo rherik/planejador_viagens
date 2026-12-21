@@ -2,26 +2,36 @@
 
 Planejador pessoal de viagens rodoviárias para quem viaja de carro ou motocicleta. O Rota Livre ajuda a transformar origem, destino, veículo e ritmo de viagem em um roteiro editável com mapa, recomendações, horários e custos estimados — sem vender pacotes, passagens ou reservas.
 
+## Configuração e publicação
+
+- [Tutorial de variáveis de ambiente: Redis, IA, Google Places e Vercel](docs/ROTA_LIVRE_TUTORIAL_AMBIENTE.md).
+- [Modelo de configuração sem credenciais](docs/etapa4.env.example).
+- [Pesquisa de mercado e SEO](docs/ROTA_LIVRE_PESQUISA_MERCADO.md).
+- [Notas técnicas da etapa 3](docs/ROTA_LIVRE_ETAPA3.md).
+
 ## O que a plataforma faz
 
 - Solicita localização pelo navegador somente quando a pessoa escolhe essa opção; identifica a localidade do GPS e também aceita origem e destino pesquisados manualmente. Sem nome disponível, exibe as coordenadas.
 - Atualiza a localização durante o uso quando a pessoa autorizou o acompanhamento. Coordenadas de GPS não são gravadas nas preferências persistidas.
-- Recomenda destinos brasileiros a partir da origem disponível, considerando distância/tempo rodoviário estimados, veículo e preferência de viagem diurna.
+- Recomenda destinos brasileiros a partir da origem disponível, considerando distância/tempo rodoviário estimados, veículo e preferência de viagem diurna. Após configurar a viagem, as recomendações ficam recolhidas no fim da página para priorizar as estatísticas da rota.
+- Mostra previsão meteorológica horária na saída e em até cinco pontos do percurso, quando a data cabe na janela de 16 dias, com indicação de fonte e possibilidade de tentar novamente; não inventa previsão fora da janela.
+- Oferece mapa em tela cheia com saída por Escape, controles de zoom e zoom pela roda do mouse. O título no cabeçalho leva à home.
 - Calcula percurso e geometria de rota via OSRM; exibe distância, estimativa mínima de chegada, margem planejada, pausas e janela diurna aproximada (06h–18h).
-- Ajusta classe, modelo/ano e parâmetros do veículo: combustível, consumo, tanque, combustível utilizável e preço por litro. O assistente pode pesquisar com IA dados oficiais de consumo e tanque, exibindo a fonte para conferência.
-- Estima combustível e paradas para abastecimento; soma hospedagem somente quando o usuário informa um custo.
-- Exibe pedágios individualizados e soma as tarifas cadastradas apenas no corredor Rio de Janeiro–Brasília pela BR-040, sem apresentar tarifa desconhecida como R$ 0.
-- Usa IA Groq no servidor para buscar especificações veiculares e referências de preços de postos no corredor escolhido, além de organizar paradas e sugerir itens. Distâncias, custos e estimativas continuam calculados pelo aplicativo; os dados encontrados pela web são referências sujeitas a conferência.
-- Permite criar paradas adicionais, manter/evitar paradas, marcar checklist e baixar um resumo em PDF.
+- Ajusta classe (Moto/Carro), modelo/ano e parâmetros do veículo: combustível, consumo, capacidade total do tanque, volume utilizável antes da reserva e preço por litro. Pesquisa por IA na própria seção de personalização, com indicação das fontes propostas para conferência; dados sem fonte compatível continuam manuais.
+- Separa consumo/custo total da viagem de litros mínimos a comprar na estrada. Calcula autonomia até a reserva e um limite de planejamento com margem editável (20% por padrão); não apresenta o limite como um posto verificado.
+- Identifica possíveis praças federais próximas à rota com dados da ANTT e soma tarifas verificadas quando disponíveis. Não assume tarifa desconhecida como R$ 0.
+- Usa IA Groq e Gemini no servidor, com Redis para limites e cache em produção, para buscar especificações veiculares e referências de preços de postos no corredor escolhido, além de organizar paradas e sugerir itens. Distâncias, custos e estimativas continuam calculados pelo aplicativo; os dados encontrados pela web são referências sujeitas a conferência.
+- Permite criar e classificar paradas adicionais, marcar checklist, calcular o orçamento por categoria e baixar o roteiro com gráfico de despesas em PDF. As paradas escolhidas são guardadas localmente sem salvar coordenadas do GPS do dispositivo.
+- Mantém o resumo “Um plano de estrada, não um pacote turístico” recolhido no fim da página após configurar a viagem.
 - Permite fechar o assistente inicial sem preencher dados e explorar a plataforma antes de configurar uma viagem.
 
 ## Limites e transparência
 
 - Este é um planejador, não um serviço de agência, reserva ou navegação curva a curva.
-- O mapa oferece atalhos para abrir a rota no Google Maps ou no Waze. O Waze pode recalcular a partir da localização atual e não recebe as paradas intermediárias do planejador.
+- O mapa oferece atalhos para abrir a rota no Google Maps ou no Waze. O Waze pode recalcular a partir da localização atual e não recebe as paradas intermediárias do planejador. A consulta opcional Google Places fica em `/consultar-locais`, sem mapa nem exportação, desabilitada por padrão. Preços, quando disponíveis, não são cotações em tempo real.
 - A plataforma não fornece trânsito ao vivo, disponibilidade de hospedagem ou garantia de chegada.
 - Rotas, tempos, consumo e custos são estimativas. O preço de combustível pode vir de pesquisa web com IA, mas não é cotação em tempo real e deve ser confirmado no posto; a estadia depende dos valores informados pelo usuário.
-- A lista de pedágios cobre somente o corredor cadastrado da BR-040. Fora dele — ou quando se adiciona uma parada intermediária personalizada — quantidade e tarifas ficam como não informadas e não entram no total.
+- A identificação de praças federais pela ANTT não garante cobrança ou cobertura nacional de tarifas. Tarifas desconhecidas não entram no subtotal conhecido. Valide sentidos, free flow, classe e vigência.
 - O FreeLLM em `127.0.0.1:3002` é um fallback pessoal de desenvolvimento local. Uma aplicação publicada na Vercel não consegue acessar o computador do proprietário; o fallback local é desabilitado em produção.
 - O projeto usa Nominatim/OpenStreetMap para busca de localidades e OSRM para rotas. Veja `docs/deploy-vercel.md` para as políticas e limitações dos serviços públicos, atribuição e opções de configuração.
 
@@ -30,7 +40,7 @@ Planejador pessoal de viagens rodoviárias para quem viaja de carro ou motocicle
 - React 19, TypeScript, TanStack Start/Router e Vite.
 - Tailwind CSS v4, Radix UI, Leaflet e Motion (`motion/react`), respeitando movimento reduzido.
 - Zod para validar dados de entrada e respostas da IA.
-- Groq API server-side, com FreeLLM pessoal apenas no ambiente local de desenvolvimento.
+- Groq e Gemini server-side, Redis REST para cache e quotas em produção, com FreeLLM pessoal apenas no ambiente local de desenvolvimento.
 - jsPDF para o resumo em PDF.
 - Node.js test runner, TypeScript e ESLint.
 - Nitro com preset Vercel para o build de produção.
@@ -55,7 +65,7 @@ Abra `http://localhost:8080`. O primeiro acesso apresenta o assistente de viagem
 
 ### Variáveis locais opcionais
 
-Crie um arquivo `.env` local (ele é ignorado pelo Git) se for usar a Groq ou o modelo pessoal. Nunca inclua valores reais em commits, no cliente ou em variáveis com prefixo `VITE_`.
+Crie ou preserve `.env.local` (ignorado pelo Git); use o [tutorial completo](docs/ROTA_LIVRE_TUTORIAL_AMBIENTE.md) e o [modelo de variáveis](docs/etapa4.env.example). O exemplo a seguir resume apenas o provedor e os endpoints antigos; em produção Redis e segredo HMAC também são necessários para pesquisa externa. Nunca inclua valores reais em commits, no cliente ou em variáveis com prefixo `VITE_`.
 
 ```dotenv
 GROQ_API_KEY=<chave-da-sua-conta-groq>
@@ -89,13 +99,15 @@ A etapa de migração não exige banco de dados para o planejador atual: sem `DA
 
 ## Como os custos são calculados
 
-1. Combustível: distância rodoviária ÷ consumo (km/L) × preço por litro. O preço pode ser preenchido automaticamente pela média calculada de postos da pesquisa web; sem resultado válido, usa o valor manual/de referência identificado.
-2. Abastecimentos: estimados pela capacidade do tanque e pelo volume utilizável configurados.
-3. Pedágio: soma das praças cadastradas para a BR-040 Rio–Brasília e a classe de veículo; motocicletas são tratadas conforme a isenção cadastrada nas fontes.
-4. Hospedagem: entra na soma somente quando o usuário informar um valor.
-5. Total: soma os valores conhecidos. Tarifas fora da cobertura não são convertidas em zero nem incluídas como se fossem gratuitas.
+1. Combustível consumido na viagem: distância rodoviária ÷ consumo informado para o modelo/ano (km/L). Custo estimado: esse consumo × preço por litro. O preço pode vir da média de postos com preço publicado, data e fonte; se não houver resultado válido, mantém o valor manual ou a referência de simulação explicitamente indicada. Não é preço em tempo real.
+2. Autonomia antes da reserva: volume utilizável informado ou encontrado para aquele modelo/ano × consumo. Reserva = tanque total − volume utilizável; não há reserva fixa por marca ou classe. Sem valor de reserva verificável, confirme o volume utilizável manualmente. Autonomia de planejamento: autonomia antes da reserva × (1 − margem de segurança/100); padrão 20%, ajustável entre 0% e 50%.
+3. Paradas planejadas: com saída de tanque cheio e reabastecendo até encher antes de cada marco, o cálculo estima quantas paradas cabem na distância e na autonomia de planejamento. O marco é um limite de distância, NÃO a localização de um posto. Verifique previamente postos abertos e acessíveis no trajeto; não dependa da reserva.
+4. Mínimo de litros a comprar no percurso para chegar ainda com a reserva: máximo entre zero e (consumo da viagem + reserva − tanque inicial cheio). A compra real varia com os volumes e locais abastecidos, e não representa o custo total do combustível consumido.
+5. Pedágio: soma das praças cadastradas para a BR-040 Rio–Brasília e a classe de veículo; motocicletas são tratadas conforme a isenção cadastrada nas fontes.
+6. Hospedagem: entra na soma somente quando o usuário informar um valor.
+7. Total: soma os valores conhecidos. Tarifas fora da cobertura não são convertidas em zero nem incluídas como se fossem gratuitas.
 
-Os parâmetros iniciais de veículo são editáveis; o Honda Civic é identificado na interface como simulação. Confira valores e condições antes de viajar.
+O catálogo local de especificações oficiais começa vazio: apenas entradas com versão, ano, combustível e URL de origem específica por valor podem ser adicionadas. Os perfis iniciais são simulações editáveis, não fichas oficiais. A pesquisa por IA tenta obter valores atribuídos a fontes permitidas, mas uma URL plausível não prova o conteúdo: confira o manual e o consumo para a versão exata antes de viajar.
 
 ## IA e privacidade
 

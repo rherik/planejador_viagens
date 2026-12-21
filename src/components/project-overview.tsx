@@ -1,3 +1,5 @@
+import { Link } from "@tanstack/react-router";
+
 const capabilities = [
   {
     number: "01",
@@ -15,20 +17,21 @@ const capabilities = [
     number: "03",
     title: "Entenda o percurso e os custos",
     description:
-      "Veja a rota rodoviária, distância, pausas e chegada mínima ou planejada. O custo reúne combustível, pedágios com tarifa conhecida e hospedagem que você informar; o que não estiver verificado fica fora do total.",
+      "Veja a rota rodoviária, distância, pausas e chegada mínima ou planejada. O orçamento reúne combustível, pedágios com tarifa conhecida, hospedagem, alimentação, estacionamento, passeios e extras que você informar; valores desconhecidos ficam fora do total.",
   },
   {
     number: "04",
     title: "Personalize e leve o plano com você",
     description:
-      "Adicione paradas, peça à IA para organizar as opções permitidas e sugerir itens para levar, marque sua checklist e baixe um resumo em PDF.",
+      "Adicione paradas e classifique-as como pernoite, abastecimento, comida ou atenção. Use a IA opcional, marque sua checklist e baixe o roteiro e o gráfico de orçamento em PDF.",
   },
 ];
 
-export function ProjectOverview() {
+export function ProjectOverview({ collapsed = false }: { collapsed?: boolean }) {
   return (
+    <details id="sobre-o-projeto" aria-label="Sobre o Rota Livre" className="border-t border-line bg-surface" open={!collapsed}>
+      <summary className="mx-auto flex min-h-14 max-w-7xl cursor-pointer items-center px-4 text-sm font-semibold text-fg sm:px-8">Sobre o Rota Livre · Um plano de estrada, não um pacote turístico</summary>
     <section
-      id="sobre-o-projeto"
       className="scroll-mt-28 border-y border-line bg-surface px-4 py-12 sm:px-8 sm:py-16"
       aria-labelledby="project-overview-title"
     >
@@ -46,6 +49,7 @@ export function ProjectOverview() {
           <p className="mt-4 max-w-xl text-sm leading-relaxed text-muted">
             Não somos uma agência: não vendemos pacotes, passagens ou reservas de hotéis. Você controla o destino, as paradas, os dados do veículo e o ritmo da viagem.
           </p>
+          <Link to="/guia-planejamento" className="mt-5 block text-sm font-semibold text-primary underline">Guia: como calcular combustível, pedágios e orçamento de viagem</Link>
           <a
             href="#destinations-title"
             className="mt-5 inline-flex min-h-11 items-center text-sm font-semibold text-primary underline decoration-primary/50 underline-offset-4 hover:decoration-primary"
@@ -70,9 +74,10 @@ export function ProjectOverview() {
       <div className="mx-auto mt-10 grid max-w-7xl gap-3 border-t border-line pt-6 sm:grid-cols-[minmax(180px,0.4fr)_minmax(0,1fr)]">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-caution">Limites importantes</p>
         <p className="max-w-4xl text-xs leading-relaxed text-muted sm:text-sm">
-          Distância, pausas e horários são estimativas — não há trânsito ao vivo nem navegação curva a curva. Tarifas de pedágio só são calculadas para o corredor cadastrado da BR-040 entre Rio de Janeiro e Brasília; em outras rotas, ficam como não informadas. Preços de combustível e hospedagem dependem dos valores que você inserir. A IA sugere a organização, mas não calcula valores nem substitui a conferência do roteiro.
+          Distância, pausas e horários são estimativas — não há trânsito ao vivo nem navegação curva a curva. A consulta de praças federais utiliza dados da ANTT quando disponíveis; a cobertura de tarifas é parcial, e proximidade da praça não garante cobrança. Valores desconhecidos não são tratados como gratuitos. Preços de combustível e demais despesas devem ser conferidos. A IA sugere a organização, mas não calcula valores nem substitui a conferência do roteiro.
         </p>
       </div>
     </section>
+    </details>
   );
 }

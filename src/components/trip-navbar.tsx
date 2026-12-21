@@ -72,14 +72,16 @@ export function TripNavbar({
           transition={{ duration: 0.3 }}
           className="flex items-center justify-between gap-3"
         >
-          <motion.p
+          <motion.a
+            href="/"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ duration: 0.3, delay: 0.1 }}
-            className="shrink-0 font-display text-lg font-semibold leading-tight sm:text-xl"
+            className="shrink-0 font-display text-lg font-semibold leading-tight text-fg hover:!scale-none hover:text-fg sm:text-xl"
+            style={{ boxShadow: "none" }}
           >
             Rota Livre
-          </motion.p>
+          </motion.a>
 
           <div className="flex items-center gap-2 sm:gap-4">
             {hasAlternatives && (
@@ -230,7 +232,7 @@ export function TripNavbar({
               transition={{ duration: 0.2, delay: 0.35 }}
               className="shrink-0 rounded-full bg-surface px-3 py-1.5"
             >
-              Mínimo {formatArrival(timing.minimumArrivalAt)}
+              Chegada sem paradas {formatArrival(timing.minimumArrivalAt)}
             </motion.span>
           ) : null}
         </motion.div>

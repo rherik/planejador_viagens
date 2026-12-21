@@ -4,7 +4,7 @@
 
 - Em “Prepare sua viagem”, informe classe (carro/moto), modelo/versão, ano e combustível. “Buscar dados oficiais com IA” tenta localizar tanque e consumo declarado para essa combinação.
 - O tanque e o consumo têm fontes independentes. Sem consumo oficialmente publicado (comum em modelos não cobertos por tabelas oficiais), só o tanque é preenchido; o consumo manual permanece e a interface informa a lacuna. Nenhum relato de usuário deve ser apresentado como declaração oficial.
-- Depois do cálculo de uma rota, a busca de preços é automática. É possível editar o preço manualmente e tentar pesquisar novamente sem perder a edição feita enquanto uma consulta estava em andamento.
+- Depois do cálculo de uma rota, a busca de preços é automática. Enquanto uma consulta estiver em andamento, a tela de processamento impede edição; ao concluir ou falhar, o preço volta a ser editável e é possível tentar novamente sem perder uma edição posterior.
 - “Abrir rota”, no mapa, permite escolher Google Maps ou Waze. Google recebe origem, destino e até três paradas em ordem para compatibilidade com navegadores móveis. O menu avisa quando outras paradas foram omitidas. Waze recebe o destino e usa a posição atual; nenhum dos aplicativos é obrigado a reproduzir a geometria do OSRM.
 - A origem exibe a localidade pesquisada ou identificada por geocodificação reversa do GPS. Se o nome não estiver disponível, mostra coordenadas em vez de inventar cidade. A posição GPS não é gravada nas preferências do navegador.
 

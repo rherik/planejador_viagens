@@ -1,0 +1,331 @@
+Rota Livre etapa 3 — validação local
+Testes de negócio (fixtures; sem serviços externos):
+TAP version 13
+# (node:2301) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: BR-040 route lists all 13 toll plazas and the category-1 car sum
+ok 1 - BR-040 route lists all 13 toll plazas and the category-1 car sum
+  ---
+  duration_ms: 14.895458
+  type: 'test'
+  ...
+# Subtest: assigns the current Via Cristais category-1 fares to the correct plazas
+ok 2 - assigns the current Via Cristais category-1 fares to the correct plazas
+  ---
+  duration_ms: 4.616739
+  type: 'test'
+  ...
+# Subtest: motorcycles pass 13 plazas but are exempt from charges
+ok 3 - motorcycles pass 13 plazas but are exempt from charges
+  ---
+  duration_ms: 0.351362
+  type: 'test'
+  ...
+# Subtest: vehicle profile recalculates fuel, range, refuels, tolls and known total
+ok 4 - vehicle profile recalculates fuel, range, refuels, tolls and known total
+  ---
+  duration_ms: 0.462764
+  type: 'test'
+  ...
+# Subtest: Himalayan profile estimates fuel stops and excludes toll cost
+ok 5 - Himalayan profile estimates fuel stops and excludes toll cost
+  ---
+  duration_ms: 2.721314
+  type: 'test'
+  ...
+# Subtest: displayed safe-distance limit rounds downward, never beyond the computed limit
+ok 6 - displayed safe-distance limit rounds downward, never beyond the computed limit
+  ---
+  duration_ms: 0.387664
+  type: 'test'
+  ...
+# Subtest: safety limit keeps its unrounded value for conservative display at decimal boundaries
+ok 7 - safety limit keeps its unrounded value for conservative display at decimal boundaries
+  ---
+  duration_ms: 0.69002
+  type: 'test'
+  ...
+# Subtest: NMAX synthetic profile separates total range, reserve, safe range and minimum purchase
+ok 8 - NMAX synthetic profile separates total range, reserve, safe range and minimum purchase
+  ---
+  duration_ms: 0.3464
+  type: 'test'
+  ...
+# Subtest: zero and fifty percent margins change only the refueling milestones
+ok 9 - zero and fifty percent margins change only the refueling milestones
+  ---
+  duration_ms: 0.788674
+  type: 'test'
+  ...
+# Subtest: exact safe-range multiples need no extra stop at the finish line
+ok 10 - exact safe-range multiples need no extra stop at the finish line
+  ---
+  duration_ms: 1.210737
+  type: 'test'
+  ...
+# Subtest: profile-specific reserves and margins require valid inputs
+ok 11 - profile-specific reserves and margins require valid inputs
+  ---
+  duration_ms: 13.410273
+  type: 'test'
+  ...
+# Subtest: rounds only the displayed amounts, not the inputs to the total
+ok 12 - rounds only the displayed amounts, not the inputs to the total
+  ---
+  duration_ms: 0.192899
+  type: 'test'
+  ...
+# Subtest: rejects non-positive distance and consumption rather than producing misleading totals
+ok 13 - rejects non-positive distance and consumption rather than producing misleading totals
+  ---
+  duration_ms: 0.37414
+  type: 'test'
+  ...
+# Subtest: distinguishes unreported lodging from a confirmed zero cost
+ok 14 - distinguishes unreported lodging from a confirmed zero cost
+  ---
+  duration_ms: 0.137792
+  type: 'test'
+  ...
+# (node:2302) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: uses the BR-040 toll catalog for a Rio-to-Brasília trip by coordinates
+ok 15 - uses the BR-040 toll catalog for a Rio-to-Brasília trip by coordinates
+  ---
+  duration_ms: 1.349286
+  type: 'test'
+  ...
+# Subtest: does not apply Rio-Brasília tariffs to reverse or unrelated routes
+ok 16 - does not apply Rio-Brasília tariffs to reverse or unrelated routes
+  ---
+  duration_ms: 0.229404
+  type: 'test'
+  ...
+# Subtest: preserves motorcycle exemption on the supported BR-040 route
+ok 17 - preserves motorcycle exemption on the supported BR-040 route
+  ---
+  duration_ms: 0.241498
+  type: 'test'
+  ...
+# (node:2308) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: ANTT CSV: comma decimals, inactive excluded, duplicate removed
+ok 18 - ANTT CSV: comma decimals, inactive excluded, duplicate removed
+  ---
+  duration_ms: 1.594637
+  type: 'test'
+  ...
+# Subtest: geometry crossing, tariff by class, partial coverage
+ok 19 - geometry crossing, tariff by class, partial coverage
+  ---
+  duration_ms: 0.808484
+  type: 'test'
+  ...
+# Subtest: off-route, missing, expired and one-way tariff never turn into zero
+ok 20 - off-route, missing, expired and one-way tariff never turn into zero
+  ---
+  duration_ms: 0.562293
+  type: 'test'
+  ...
+# Subtest: repeated pass after detour counted independently; reverse geometry works
+ok 21 - repeated pass after detour counted independently; reverse geometry works
+  ---
+  duration_ms: 0.554839
+  type: 'test'
+  ...
+# Subtest: official Via Cristais reviewed snapshot provides seven exact tariffs
+ok 22 - official Via Cristais reviewed snapshot provides seven exact tariffs
+  ---
+  duration_ms: 0.681926
+  type: 'test'
+  ...
+# Subtest: hourly and daily windows do not reset on clock boundaries
+ok 23 - hourly and daily windows do not reset on clock boundaries
+  ---
+  duration_ms: 0.212207
+  type: 'test'
+  ...
+# Subtest: cache hit does not spend another local query; third cache miss blocked
+ok 24 - cache hit does not spend another local query; third cache miss blocked
+  ---
+  duration_ms: 68.85312
+  type: 'test'
+  ...
+# Subtest: production fails closed without trusted IP or shared store
+ok 25 - production fails closed without trusted IP or shared store
+  ---
+  duration_ms: 0.383148
+  type: 'test'
+  ...
+# Subtest: donut slices share exact angles, skip zero and unknown, single sector supported
+ok 26 - donut slices share exact angles, skip zero and unknown, single sector supported
+  ---
+  duration_ms: 1.808511
+  type: 'test'
+  ...
+# (node:2334) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: automatic fuel, unknown toll and no double-counted lodging
+ok 27 - automatic fuel, unknown toll and no double-counted lodging
+  ---
+  duration_ms: 1.674801
+  type: 'test'
+  ...
+# Subtest: manual overrides, explicit zero, unknown invalid values and rounding
+ok 28 - manual overrides, explicit zero, unknown invalid values and rounding
+  ---
+  duration_ms: 0.355844
+  type: 'test'
+  ...
+# Subtest: restore budget validates stored values
+ok 29 - restore budget validates stored values
+  ---
+  duration_ms: 1.832176
+  type: 'test'
+  ...
+# Subtest: untagged new manual stop, multitag, removal and endpoint protection
+ok 30 - untagged new manual stop, multitag, removal and endpoint protection
+  ---
+  duration_ms: 4.894783
+  type: 'test'
+  ...
+# Subtest: vehicle aliases and fuzzy matching require explicit model selection
+ok 31 - vehicle aliases and fuzzy matching require explicit model selection
+  ---
+  duration_ms: 28.706868
+  type: 'test'
+  ...
+# (node:2340) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: direct arrival uses router duration without stops, detours, margin or daylight wait
+ok 32 - direct arrival uses router duration without stops, detours, margin or daylight wait
+  ---
+  duration_ms: 3.363899
+  type: 'test'
+  ...
+# Subtest: changing only the chosen route cannot change direct arrival
+ok 33 - changing only the chosen route cannot change direct arrival
+  ---
+  duration_ms: 0.260509
+  type: 'test'
+  ...
+# Subtest: recommendations rank actual route duration and mark trips that need an overnight
+ok 34 - recommendations rank actual route duration and mark trips that need an overnight
+  ---
+  duration_ms: 0.985379
+  type: 'test'
+  ...
+# Subtest: device GPS coordinates are not persisted in trip preferences
+ok 35 - device GPS coordinates are not persisted in trip preferences
+  ---
+  duration_ms: 0.219637
+  type: 'test'
+  ...
+# Subtest: unknown toll cost stays unknown and is not silently included as zero
+ok 36 - unknown toll cost stays unknown and is not silently included as zero
+  ---
+  duration_ms: 0.366277
+  type: 'test'
+  ...
+# Subtest: restores incomplete drafts without null numeric values or GPS coordinates
+ok 37 - restores incomplete drafts without null numeric values or GPS coordinates
+  ---
+  duration_ms: 0.321212
+  type: 'test'
+  ...
+# (node:2342) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: documented reserve is subtracted without changing identity or price
+ok 38 - documented reserve is subtracted without changing identity or price
+  ---
+  duration_ms: 6.411719
+  type: 'test'
+  ...
+# Subtest: partial research preserves manual consumption; changing tank invalidates old usable volume
+ok 39 - partial research preserves manual consumption; changing tank invalidates old usable volume
+  ---
+  duration_ms: 0.439001
+  type: 'test'
+  ...
+# Subtest: same tank without sourced reserve preserves valid manual usable volume
+ok 40 - same tank without sourced reserve preserves valid manual usable volume
+  ---
+  duration_ms: 0.234748
+  type: 'test'
+  ...
+# Subtest: mismatched identity never mutates vehicle
+ok 41 - mismatched identity never mutates vehicle
+  ---
+  duration_ms: 1.010424
+  type: 'test'
+  ...
+1..41
+# tests 41
+# suites 0
+# pass 41
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 535.854841
+Imports e ambiente:
+TAP version 13
+# Subtest: local static and literal dynamic imports resolve; explicit test entries exist
+ok 1 - local static and literal dynamic imports resolve; explicit test entries exist
+  ---
+  duration_ms: 41.911726
+  type: 'test'
+  ...
+# Subtest: copies only approved server keys from Vite file env
+ok 2 - copies only approved server keys from Vite file env
+  ---
+  duration_ms: 3.4638
+  type: 'test'
+  ...
+# Subtest: preserves explicit process environment values over file values
+ok 3 - preserves explicit process environment values over file values
+  ---
+  duration_ms: 0.33965
+  type: 'test'
+  ...
+# Subtest: ignores empty file entries
+ok 4 - ignores empty file entries
+  ---
+  duration_ms: 0.14598
+  type: 'test'
+  ...
+# Subtest: loads stage 3 secrets on the server only
+ok 5 - loads stage 3 secrets on the server only
+  ---
+  duration_ms: 0.237813
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 172.795482
+155 arquivos analisados; 0 erros de sintaxe
+Typecheck parcial: exit 0
+Typecheck integral:
+
+> typecheck
+> tsc --noEmit
+
+error TS2688: Cannot find type definition file for 'node'.
+  The file is in the program because:
+    Entry point of type library 'node' specified in compilerOptions
+error TS2688: Cannot find type definition file for 'vite/client'.
+  The file is in the program because:
+    Entry point of type library 'vite/client' specified in compilerOptions
+Build:
+
+> build
+> node scripts/with-app-env.mjs vite build && npm run db:migrate
+
+[with-app-env] failed to run vite: spawn vite ENOENT
+Rede/DNS impediu instalação de dependências e consulta direta da ANTT; Redis, Google, IA real, Playwright e PDF real não homologados.
